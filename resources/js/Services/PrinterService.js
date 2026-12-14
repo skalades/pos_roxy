@@ -183,6 +183,17 @@ class PrinterService {
                         this.encoder.line(`  [Komisi: Rp ${commission.toLocaleString()}]`);
                     }
                 }
+
+                // Nail Technician per item
+                if (item.nail_technician_name) {
+                    this.encoder.line(`  [Nail Tech: ${item.nail_technician_name}]`);
+
+                    // Commission for internal receipt
+                    if (isInternal && item.nail_commission_rate > 0) {
+                        const nailCommission = (item.price * item.quantity) * (item.nail_commission_rate / 100);
+                        this.encoder.line(`  [Komisi Nail: Rp ${nailCommission.toLocaleString()}]`);
+                    }
+                }
             });
 
             this.encoder.line('-'.repeat(32));
@@ -361,7 +372,7 @@ class PrinterService {
                 });
 
                 this.encoder.line('-'.repeat(32))
-                    .line('Komisi Barber:');
+                    .line('Komisi Pegawai:');
 
                 (data.barberCommissions || []).forEach(b => {
                     const label = b.name.substring(0, 12).padEnd(12);

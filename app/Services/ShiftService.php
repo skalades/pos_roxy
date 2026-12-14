@@ -71,19 +71,44 @@ class ShiftService extends BaseService
      */
     public function getBarberCommissions(Shift $shift): array
     {
-        return \App\Models\TransactionItem::whereHas('transaction', function($query) use ($shift) {
+        $barberRows = \App\Models\TransactionItem::whereHas('transaction', function($query) use ($shift) {
                 $query->where('shift_id', $shift->id)->where('status', 'completed');
             })
             ->whereNotNull('barber_id')
             ->with('barber:id,name')
             ->select('barber_id', \DB::raw('SUM(commission_amount) as total'))
             ->groupBy('barber_id')
-            ->get()
-            ->map(fn($item) => [
+            ->get();
+
+        $nailRows = \App\Models\TransactionItem::whereHas('transaction', function($query) use ($shift) {
+                $query->where('shift_id', $shift->id)->where('status', 'completed');
+            })
+            ->whereNotNull('nail_technician_id')
+            ->with('nailTechnician:id,name')
+            ->select('nail_technician_id', \DB::raw('SUM(nail_commission_amount) as total'))
+            ->groupBy('nail_technician_id')
+            ->get();
+
+        $merged = [];
+        foreach ($barberRows as $item) {
+            $merged[$item->barber_id] = [
                 'name' => $item->barber->name ?? 'Unknown',
-                'total' => (float) $item->total
-            ])
-            ->toArray();
+                'total' => (float) $item->total,
+            ];
+        }
+        foreach ($nailRows as $item) {
+            $uid = $item->nail_technician_id;
+            if (isset($merged[$uid])) {
+                $merged[$uid]['total'] += (float) $item->total;
+            } else {
+                $merged[$uid] = [
+                    'name' => $item->nailTechnician->name ?? 'Unknown',
+                    'total' => (float) $item->total,
+                ];
+            }
+        }
+
+        return array_values($merged);
     }
 
     /**

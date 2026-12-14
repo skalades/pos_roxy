@@ -87,7 +87,8 @@ export default function TransactionIndex({ transactions, filters }) {
                     price: item.unit_price,
                     barber_name: item.barber?.name,
                     nail_technician_name: item.nail_technician?.name,
-                    commission_rate: item.commission_rate || 0
+                    commission_rate: item.commission_rate || 0,
+                    nail_commission_rate: item.nail_commission_rate || 0
                 })),
                 total: trx.total_amount,
                 payment: trx.total_amount, // For history, we assume exact payment
