@@ -49,6 +49,7 @@ class UserController extends Controller
                 ['label' => 'Manager', 'value' => 'manager'],
                 ['label' => 'Cashier', 'value' => 'cashier'],
                 ['label' => 'Barber', 'value' => 'barber'],
+                ['label' => 'Nail Technician', 'value' => 'nail_technician'],
             ]
         ]);
     }

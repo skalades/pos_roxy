@@ -61,14 +61,19 @@ export default function usePos(initialCart = [], taxRate = 10, enableTax = true,
         return { subtotal, tax, total, discountAmount, discountLabel };
     }, [cart, taxRate, enableTax, manualDiscount, selectedCustomer, memberDiscountRate, activePromotions]);
 
-    const addToCart = (item, type, barber = null) => {
+    const addToCart = (item, type, barber = null, nailTechnician = null) => {
         if (!item) return;
+
+        const barberId = barber?.id ?? null;
+        const nailTechId = nailTechnician?.id ?? null;
 
         setCart(prevCart => {
             const existingIndex = prevCart.findIndex(i =>
                 i.id === item.id &&
                 i.type === type &&
-                (type === 'service' ? i.barber_id === barber?.id : true)
+                (type === 'service'
+                    ? (i.barber_id ?? null) === barberId && (i.nail_technician_id ?? null) === nailTechId
+                    : true)
             );
 
             if (existingIndex > -1) {
@@ -82,9 +87,12 @@ export default function usePos(initialCart = [], taxRate = 10, enableTax = true,
                     ...item,
                     type,
                     quantity: 1,
-                    barber_id: barber?.id,
-                    barber_name: barber?.name,
-                    commission_rate: barber?.commission_rate || 0
+                    barber_id: barberId,
+                    barber_name: barber?.name ?? null,
+                    commission_rate: barber?.commission_rate || 0,
+                    nail_technician_id: nailTechId,
+                    nail_technician_name: nailTechnician?.name ?? null,
+                    nail_commission_rate: nailTechnician?.commission_rate || 0,
                 }];
             }
         });
@@ -117,7 +125,8 @@ export default function usePos(initialCart = [], taxRate = 10, enableTax = true,
                 type: item.type,
                 quantity: item.quantity,
                 price: item.price,
-                barber_id: item.barber_id
+                barber_id: item.barber_id ?? null,
+                nail_technician_id: item.nail_technician_id ?? null,
             })),
             customer_id: selectedCustomer?.id,
             payment_method: paymentData.paymentMethod,

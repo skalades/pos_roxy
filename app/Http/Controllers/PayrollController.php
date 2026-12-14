@@ -40,7 +40,7 @@ class PayrollController extends Controller
 
         $users = User::with(['profile', 'branch'])
             ->when($branchId, fn($q) => $q->where('branch_id', $branchId))
-            ->whereIn('role', ['barber', 'cashier', 'manager'])
+            ->whereIn('role', ['barber', 'nail_technician', 'cashier', 'manager'])
             ->where(function ($q) use ($endDate) {
                 $q->where(function ($sub) use ($endDate) {
                     $sub->whereNotNull('hire_date')
@@ -82,11 +82,19 @@ class PayrollController extends Controller
         $data = $this->payrollService->calculateUserPayroll($user, $startDate, $endDate);
         
         // Fetch detailed items for the payslip
-        $commissions = TransactionItem::where('barber_id', $user->id)
+        $commissions = TransactionItem::where(function ($q) use ($user) {
+                $q->where('barber_id', $user->id)
+                  ->orWhere('nail_technician_id', $user->id);
+            })
             ->whereDate('created_at', '>=', $startDate)
             ->whereDate('created_at', '<=', $endDate)
             ->with('transaction')
-            ->get();
+            ->get()
+            ->map(function ($item) use ($user) {
+                $item->commission_amount = ($item->barber_id == $user->id ? (float) $item->commission_amount : 0)
+                    + ($item->nail_technician_id == $user->id ? (float) $item->nail_commission_amount : 0);
+                return $item;
+            });
 
         // Riwayat keterlambatan — filter sesuai apply_from agar konsisten dengan kalkulasi
         $applyFrom = $user->branch?->late_penalty_apply_from;
@@ -147,7 +155,7 @@ class PayrollController extends Controller
 
         $users = User::with(['branch'])
             ->when($branchId, fn($q) => $q->where('branch_id', $branchId))
-            ->whereIn('role', ['barber', 'cashier', 'manager', 'admin'])
+            ->whereIn('role', ['barber', 'nail_technician', 'cashier', 'manager', 'admin'])
             ->where('role', '!=', 'super_admin')
             ->get();
 

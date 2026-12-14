@@ -20,10 +20,22 @@ function StatusBadge({ status }) {
     );
 }
 
-function ServiceItemRow({ item, barbers, selectedBarberId, onBarberChange }) {
+function ServiceItemRow({
+    item,
+    barbers,
+    nailTechnicians,
+    selectedBarberId,
+    selectedNailTechId,
+    onBarberChange,
+    onNailTechChange,
+}) {
     const selectedBarber = barbers.find(b => b.id === selectedBarberId) ?? null;
+    const selectedNailTech = nailTechnicians.find(n => n.id === selectedNailTechId) ?? null;
     const commission = selectedBarber
         ? (parseFloat(item.total_price) * (parseFloat(selectedBarber.commission_rate) / 100))
+        : 0;
+    const nailCommission = selectedNailTech
+        ? (parseFloat(item.total_price) * (parseFloat(selectedNailTech.commission_rate) / 100))
         : 0;
 
     return (
@@ -67,10 +79,40 @@ function ServiceItemRow({ item, barbers, selectedBarberId, onBarberChange }) {
                 <div className="flex items-center justify-between px-4 py-3 bg-white rounded-2xl border border-teal-200">
                     <div className="flex items-center gap-2 text-teal-700">
                         <CheckCircle2 size={14} />
-                        <span className="text-xs font-bold">Komisi untuk {selectedBarber.name}</span>
+                        <span className="text-xs font-bold">Komisi Barber ({selectedBarber.name})</span>
                     </div>
                     <span className="text-sm font-black text-teal-700">
                         {selectedBarber.commission_rate}% = {formatIDR(commission)}
+                    </span>
+                </div>
+            )}
+
+            <div className="space-y-1.5 pt-2 border-t border-teal-100/80">
+                <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
+                    <User size={12} /> Pilih Nail Technician (Opsional / Medi Pedi)
+                </label>
+                <select
+                    value={selectedNailTechId ?? ''}
+                    onChange={(e) => onNailTechChange(item.id, e.target.value ? parseInt(e.target.value) : null)}
+                    className="w-full px-4 py-3 bg-white border-2 border-slate-200 rounded-2xl text-sm font-bold text-slate-800 focus:ring-4 focus:ring-rose-500/10 focus:border-rose-400 transition-all appearance-none cursor-pointer"
+                >
+                    <option value="">— Tidak ada Nail Technician —</option>
+                    {nailTechnicians.map(n => (
+                        <option key={n.id} value={n.id}>
+                            {n.name} (Komisi {n.commission_rate}%)
+                        </option>
+                    ))}
+                </select>
+            </div>
+
+            {selectedNailTech && (
+                <div className="flex items-center justify-between px-4 py-3 bg-white rounded-2xl border border-rose-200">
+                    <div className="flex items-center gap-2 text-rose-700">
+                        <CheckCircle2 size={14} />
+                        <span className="text-xs font-bold">Komisi Nail Tech ({selectedNailTech.name})</span>
+                    </div>
+                    <span className="text-sm font-black text-rose-700">
+                        {selectedNailTech.commission_rate}% = {formatIDR(nailCommission)}
                     </span>
                 </div>
             )}
@@ -97,12 +139,22 @@ function ProductItemRow({ item }) {
     );
 }
 
-export default function TransactionEdit({ transaction, barbers }) {
+export default function TransactionEdit({ transaction, barbers, nailTechnicians = [] }) {
     const [barberMap, setBarberMap] = useState(() => {
         const init = {};
         transaction.items.forEach(item => {
             if (item.item_type === 'service') {
                 init[item.id] = item.barber_id ?? null;
+            }
+        });
+        return init;
+    });
+
+    const [nailTechMap, setNailTechMap] = useState(() => {
+        const init = {};
+        transaction.items.forEach(item => {
+            if (item.item_type === 'service') {
+                init[item.id] = item.nail_technician_id ?? null;
             }
         });
         return init;
@@ -115,13 +167,22 @@ export default function TransactionEdit({ transaction, barbers }) {
         transaction.items.forEach(item => {
             if (item.item_type !== 'service') return;
             const barberId = barberMap[item.id];
-            if (!barberId) return;
-            const barber = barbers.find(b => b.id === barberId);
-            if (!barber) return;
-            total += parseFloat(item.total_price) * (parseFloat(barber.commission_rate) / 100);
+            if (barberId) {
+                const barber = barbers.find(b => b.id === barberId);
+                if (barber) {
+                    total += parseFloat(item.total_price) * (parseFloat(barber.commission_rate) / 100);
+                }
+            }
+            const nailTechId = nailTechMap[item.id];
+            if (nailTechId) {
+                const nailTech = nailTechnicians.find(n => n.id === nailTechId);
+                if (nailTech) {
+                    total += parseFloat(item.total_price) * (parseFloat(nailTech.commission_rate) / 100);
+                }
+            }
         });
         return total;
-    }, [barberMap, barbers, transaction.items]);
+    }, [barberMap, nailTechMap, barbers, nailTechnicians, transaction.items]);
 
     const originalCommission = parseFloat(transaction.total_commission ?? 0);
     const commissionDiff = totalCommissionPreview - originalCommission;
@@ -130,14 +191,19 @@ export default function TransactionEdit({ transaction, barbers }) {
         setBarberMap(prev => ({ ...prev, [itemId]: barberId }));
     };
 
+    const handleNailTechChange = (itemId, nailTechId) => {
+        setNailTechMap(prev => ({ ...prev, [itemId]: nailTechId }));
+    };
+
     const handleSubmit = (e) => {
         e.preventDefault();
-        if (!confirm('Simpan perubahan barber dan hitung ulang komisi?')) return;
+        if (!confirm('Simpan perubahan petugas dan hitung ulang komisi?')) return;
         setSubmitting(true);
 
         const items = transaction.items.map(item => ({
             id: item.id,
             barber_id: item.item_type === 'service' ? (barberMap[item.id] ?? null) : null,
+            nail_technician_id: item.item_type === 'service' ? (nailTechMap[item.id] ?? null) : null,
         }));
 
         router.put(route('transactions.update', transaction.id), { items }, {
@@ -232,8 +298,11 @@ export default function TransactionEdit({ transaction, barbers }) {
                                         key={item.id}
                                         item={item}
                                         barbers={barbers}
+                                        nailTechnicians={nailTechnicians}
                                         selectedBarberId={barberMap[item.id]}
+                                        selectedNailTechId={nailTechMap[item.id]}
                                         onBarberChange={handleBarberChange}
+                                        onNailTechChange={handleNailTechChange}
                                     />
                                 ))}
                             </div>

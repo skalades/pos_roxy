@@ -17,11 +17,18 @@ class PayrollService extends BaseService
     {
         $baseSalary = $user->monthly_salary ?? 0;
 
-        // Sum commissions
-        $totalCommission = TransactionItem::where('barber_id', $user->id)
+        // Sum commissions (as barber and/or nail technician)
+        $barberCommission = (float) TransactionItem::where('barber_id', $user->id)
             ->whereDate('created_at', '>=', $startDate)
             ->whereDate('created_at', '<=', $endDate)
             ->sum('commission_amount');
+
+        $nailCommission = (float) TransactionItem::where('nail_technician_id', $user->id)
+            ->whereDate('created_at', '>=', $startDate)
+            ->whereDate('created_at', '<=', $endDate)
+            ->sum('nail_commission_amount');
+
+        $totalCommission = $barberCommission + $nailCommission;
 
         // ── DENDA KETERLAMBATAN ──────────────────────────────────────────────
         $lateDeduction      = 0;

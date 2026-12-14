@@ -138,6 +138,7 @@ class UserService extends BaseService
             'admin', 'manager' => 'Branch Management',
             'cashier' => 'Cashier Dashboard',
             'barber' => 'Barber Dashboard',
+            'nail_technician' => 'Nail Technician Dashboard',
             default => 'Dashboard',
         };
     }
@@ -166,7 +167,7 @@ class UserService extends BaseService
                 'icon'        => 'Camera',
                 'href'        => '/attendance',
                 'color'       => 'emerald',
-                'roles'       => ['super_admin', 'admin', 'manager', 'cashier', 'barber'],
+                'roles'       => ['super_admin', 'admin', 'manager', 'cashier', 'barber', 'nail_technician'],
             ],
             'finance_reports' => [
                 'title'       => 'Laporan Keuangan',
@@ -264,7 +265,7 @@ class UserService extends BaseService
         }
 
         // ── Transaction/Commission History (always available) ───
-        if ($role === 'barber') {
+        if (in_array($role, ['barber', 'nail_technician'])) {
             $items[] = [
                 'title'       => 'Riwayat Komisi',
                 'description' => 'Cek histori kerja',
@@ -368,32 +369,42 @@ class UserService extends BaseService
             default      => 'Layanan Selesai',
         };
 
-        return match ($role) {
-            'barber' => [
-                [
-                    'title' => $barberKomisiTitle, 
-                    'value' => 'Rp ' . number_format(
-                        (float) \App\Models\TransactionItem::where('barber_id', $user->id)
-                            ->whereHas('transaction', function($q) use ($startDate, $endDate) {
-                                $q->whereBetween('created_at', [$startDate, $endDate])
-                                  ->where('status', 'completed');
-                            })->sum('commission_amount'), 
-                        0, ',', '.'
-                    ), 
-                    'icon' => 'Wallet',
-                    'color' => 'teal'
-                ],
-                [
-                    'title' => $barberLayananTitle, 
-                    'value' => (string) ((int) \App\Models\TransactionItem::where('barber_id', $user->id)
-                        ->whereHas('transaction', function($q) use ($startDate, $endDate) {
+        $staffStats = fn () => [
+            [
+                'title' => $barberKomisiTitle,
+                'value' => 'Rp ' . number_format(
+                    (float) \App\Models\TransactionItem::where('barber_id', $user->id)
+                        ->whereHas('transaction', function ($q) use ($startDate, $endDate) {
                             $q->whereBetween('created_at', [$startDate, $endDate])
                               ->where('status', 'completed');
-                        })->sum('quantity')), 
-                    'icon' => 'CheckCircle',
-                    'color' => 'emerald'
-                ],
+                        })->sum('commission_amount')
+                    + (float) \App\Models\TransactionItem::where('nail_technician_id', $user->id)
+                        ->whereHas('transaction', function ($q) use ($startDate, $endDate) {
+                            $q->whereBetween('created_at', [$startDate, $endDate])
+                              ->where('status', 'completed');
+                        })->sum('nail_commission_amount'),
+                    0, ',', '.'
+                ),
+                'icon' => 'Wallet',
+                'color' => 'teal'
             ],
+            [
+                'title' => $barberLayananTitle,
+                'value' => (string) ((int) \App\Models\TransactionItem::where(function ($q) use ($user) {
+                        $q->where('barber_id', $user->id)
+                          ->orWhere('nail_technician_id', $user->id);
+                    })
+                    ->whereHas('transaction', function ($q) use ($startDate, $endDate) {
+                        $q->whereBetween('created_at', [$startDate, $endDate])
+                          ->where('status', 'completed');
+                    })->sum('quantity')),
+                'icon' => 'CheckCircle',
+                'color' => 'emerald'
+            ],
+        ];
+
+        return match ($role) {
+            'barber', 'nail_technician' => $staffStats(),
             'cashier' => [
                 [
                     'title' => 'Sales Toko', 

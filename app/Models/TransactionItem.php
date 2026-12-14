@@ -11,9 +11,10 @@ class TransactionItem extends Model
     use SoftDeletes;
     protected $fillable = [
         'transaction_id', 'item_type', 'item_id', 'item_name',
-        'item_description', 'barber_id', 'quantity', 'unit_price',
+        'item_description', 'barber_id', 'nail_technician_id', 'quantity', 'unit_price',
         'subtotal', 'discount_amount', 'total_price',
-        'commission_rate', 'commission_amount', 'item_metadata'
+        'commission_rate', 'commission_amount',
+        'nail_commission_rate', 'nail_commission_amount', 'item_metadata'
     ];
 
     protected $casts = [
@@ -21,6 +22,8 @@ class TransactionItem extends Model
         'subtotal' => 'decimal:2',
         'total_price' => 'decimal:2',
         'commission_amount' => 'decimal:2',
+        'nail_commission_rate' => 'decimal:2',
+        'nail_commission_amount' => 'decimal:2',
         'item_metadata' => 'array',
     ];
 
@@ -32,6 +35,11 @@ class TransactionItem extends Model
     public function barber(): BelongsTo
     {
         return $this->belongsTo(User::class, 'barber_id');
+    }
+
+    public function nailTechnician(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'nail_technician_id');
     }
 
     public function item(): BelongsTo

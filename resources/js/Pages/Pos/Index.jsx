@@ -14,7 +14,7 @@ import PosProductGrid from './Partials/PosProductGrid';
 import PosCartDrawer from './Partials/PosCartDrawer';
 import PageHeader from '@/Components/PageHeader';
 
-export default function PosIndex({ services, categories, barbers, current_shift, tax_rate = 10, enable_tax = true, member_discount_rate = 0, active_promotions = [] }) {
+export default function PosIndex({ services, categories, barbers, nail_technicians = [], current_shift, tax_rate = 10, enable_tax = true, member_discount_rate = 0, active_promotions = [] }) {
     const { auth, flash, app_settings } = usePage().props;
     const [activeTab, setActiveTab] = useState('services');
     const [searchQuery, setSearchQuery] = useState('');
@@ -57,6 +57,14 @@ export default function PosIndex({ services, categories, barbers, current_shift,
 
     const handleItemClick = (item, type) => {
         if (type === 'service') {
+            const needsBarber = item.requires_barber ?? true;
+            const needsNailTech = Boolean(item.requires_nail_technician);
+
+            if (!needsBarber && !needsNailTech) {
+                addToCart(item, type, null, null);
+                return;
+            }
+
             setTempItem(item);
             setShowBarberModal(true);
         } else {
@@ -151,9 +159,10 @@ export default function PosIndex({ services, categories, barbers, current_shift,
                 show={showBarberModal} 
                 onClose={() => setShowBarberModal(false)}
                 barbers={barbers}
+                nailTechnicians={nail_technicians}
                 selectedItem={tempItem}
-                onSelect={(barber) => {
-                    addToCart(tempItem, 'service', barber);
+                onSelect={(barber, nailTech) => {
+                    addToCart(tempItem, 'service', barber, nailTech);
                     setShowBarberModal(false);
                     setTimeout(() => setTempItem(null), 100);
                 }}

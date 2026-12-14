@@ -17,7 +17,7 @@ class TransactionController extends Controller
     {
         $user = $request->user();
         
-        $query = Transaction::with(['customer', 'cashier', 'items.item'])
+        $query = Transaction::with(['customer', 'cashier', 'items.item', 'items.barber', 'items.nailTechnician'])
             ->latest();
 
         // Filter by branch jika bukan super admin
@@ -99,7 +99,7 @@ class TransactionController extends Controller
         // agar bisa koreksi barber meski item ter-soft-delete secara tidak sengaja
         $transaction->setRelation(
             'items',
-            $transaction->items()->withTrashed()->with(['barber'])->get()
+            $transaction->items()->withTrashed()->with(['barber', 'nailTechnician'])->get()
         );
 
         // Ambil semua barber aktif (superadmin bisa lihat semua cabang)
@@ -112,9 +112,19 @@ class TransactionController extends Controller
             ->orderBy('name')
             ->get();
 
+        $nailTechnicians = User::where('role', 'nail_technician')
+            ->where('is_active', true)
+            ->when($transaction->branch_id, function ($q) use ($transaction) {
+                $q->where('branch_id', $transaction->branch_id);
+            })
+            ->select('id', 'name', 'commission_rate')
+            ->orderBy('name')
+            ->get();
+
         return Inertia::render('Transactions/Edit', [
-            'transaction' => $transaction,
-            'barbers'     => $barbers,
+            'transaction'     => $transaction,
+            'barbers'         => $barbers,
+            'nailTechnicians' => $nailTechnicians,
         ]);
     }
 
@@ -128,9 +138,10 @@ class TransactionController extends Controller
         }
 
         $request->validate([
-            'items'            => ['required', 'array'],
-            'items.*.id'       => ['required', 'integer', 'exists:transaction_items,id'],
-            'items.*.barber_id'=> ['nullable', 'integer', 'exists:users,id'],
+            'items'                       => ['required', 'array'],
+            'items.*.id'                  => ['required', 'integer', 'exists:transaction_items,id'],
+            'items.*.barber_id'           => ['nullable', 'integer', 'exists:users,id'],
+            'items.*.nail_technician_id'  => ['nullable', 'integer', 'exists:users,id'],
         ]);
 
         $transaction = Transaction::with('items')->findOrFail($id);
@@ -144,11 +155,11 @@ class TransactionController extends Controller
 
                 if (!$item || $item->item_type !== 'service') {
                     // Produk tidak diedit
-                    $totalCommission += (float) ($item->commission_amount ?? 0);
+                    $totalCommission += (float) ($item->commission_amount ?? 0) + (float) ($item->nail_commission_amount ?? 0);
                     continue;
                 }
 
-                $barberId      = $itemData['barber_id'] ?? null;
+                $barberId         = $itemData['barber_id'] ?? null;
                 $commissionRate   = 0;
                 $commissionAmount = 0;
 
@@ -160,13 +171,28 @@ class TransactionController extends Controller
                     }
                 }
 
+                $nailTechId           = $itemData['nail_technician_id'] ?? null;
+                $nailCommissionRate   = 0;
+                $nailCommissionAmount = 0;
+
+                if ($nailTechId) {
+                    $nailTech = User::find($nailTechId);
+                    if ($nailTech) {
+                        $nailCommissionRate   = (float) $nailTech->commission_rate;
+                        $nailCommissionAmount = (float) $item->total_price * ($nailCommissionRate / 100);
+                    }
+                }
+
                 $item->update([
-                    'barber_id'        => $barberId,
-                    'commission_rate'  => $commissionRate,
-                    'commission_amount'=> $commissionAmount,
+                    'barber_id'              => $barberId,
+                    'commission_rate'        => $commissionRate,
+                    'commission_amount'      => $commissionAmount,
+                    'nail_technician_id'     => $nailTechId,
+                    'nail_commission_rate'   => $nailCommissionRate,
+                    'nail_commission_amount' => $nailCommissionAmount,
                 ]);
 
-                $totalCommission += $commissionAmount;
+                $totalCommission += $commissionAmount + $nailCommissionAmount;
             }
 
             // Audit trail di field notes

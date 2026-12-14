@@ -50,6 +50,11 @@ class PosController extends Controller
             ->where('is_active', true)
             ->get();
 
+        $nailTechnicians = User::where('branch_id', $branchId)
+            ->where('role', 'nail_technician')
+            ->where('is_active', true)
+            ->get();
+
         $categories = Category::where('is_active', true)->get();
 
         // Ambil tax_rate dari branch user (konfigurasi per cabang)
@@ -72,6 +77,7 @@ class PosController extends Controller
             'services' => $services,
             'categories' => $categories,
             'barbers' => $barbers,
+            'nail_technicians' => $nailTechnicians,
             'current_shift' => $shift,
             'tax_rate' => $taxRate,
             'enable_tax' => $enableTax,

@@ -86,6 +86,7 @@ export default function TransactionIndex({ transactions, filters }) {
                     quantity: item.quantity,
                     price: item.unit_price,
                     barber_name: item.barber?.name,
+                    nail_technician_name: item.nail_technician?.name,
                     commission_rate: item.commission_rate || 0
                 })),
                 total: trx.total_amount,
@@ -465,6 +466,7 @@ export default function TransactionIndex({ transactions, filters }) {
                                                 <p className="text-[10px] text-slate-500 font-medium">
                                                     {item.quantity} x {formatIDR(item.unit_price)}
                                                     {item.barber && ` • Barber: ${item.barber.name}`}
+                                                    {item.nail_technician && ` • Nail Tech: ${item.nail_technician.name}`}
                                                 </p>
                                             </div>
                                         </div>

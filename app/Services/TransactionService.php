@@ -121,13 +121,26 @@ class TransactionService extends BaseService
         foreach ($items as $item) {
             $commissionAmount = 0;
             $commissionRate = 0;
+            $nailCommissionAmount = 0;
+            $nailCommissionRate = 0;
 
             if ($item['type'] === 'service') {
-                $barber = User::find($item['barber_id']);
-                if ($barber) {
-                    // Komisi dari setting barber (users.commission_rate), bukan dari layanan
-                    $commissionRate = (float) $barber->commission_rate;
-                    $commissionAmount = ($item['price'] * $item['quantity']) * ($commissionRate / 100);
+                if (!empty($item['barber_id'])) {
+                    $barber = User::find($item['barber_id']);
+                    if ($barber) {
+                        // Komisi dari setting user (users.commission_rate), bukan dari layanan
+                        $commissionRate = (float) $barber->commission_rate;
+                        $commissionAmount = ($item['price'] * $item['quantity']) * ($commissionRate / 100);
+                    }
+                }
+
+                if (!empty($item['nail_technician_id'])) {
+                    $nailTech = User::find($item['nail_technician_id']);
+                    if ($nailTech) {
+                        // Opsi A: Komisi Nail Technician juga dihitung dari harga penuh layanan
+                        $nailCommissionRate = (float) $nailTech->commission_rate;
+                        $nailCommissionAmount = ($item['price'] * $item['quantity']) * ($nailCommissionRate / 100);
+                    }
                 }
             }
 
@@ -137,15 +150,18 @@ class TransactionService extends BaseService
                 'item_id' => $item['id'],
                 'item_name' => $item['name'],
                 'barber_id' => $item['barber_id'] ?? null,
+                'nail_technician_id' => $item['nail_technician_id'] ?? null,
                 'quantity' => $item['quantity'],
                 'unit_price' => $item['price'],
                 'subtotal' => $item['price'] * $item['quantity'],
                 'total_price' => $item['price'] * $item['quantity'],
                 'commission_rate' => $commissionRate,
                 'commission_amount' => $commissionAmount,
+                'nail_commission_rate' => $nailCommissionRate,
+                'nail_commission_amount' => $nailCommissionAmount,
             ]);
 
-            $totalCommission += $commissionAmount;
+            $totalCommission += $commissionAmount + $nailCommissionAmount;
 
             // Update stok untuk produk & log perubahan
             if ($item['type'] === 'product') {

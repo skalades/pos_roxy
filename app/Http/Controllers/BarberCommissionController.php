@@ -42,14 +42,23 @@ class BarberCommissionController extends Controller
                 $startDate = Carbon::now()->startOfDay();
         }
 
-        $commissions = TransactionItem::where('barber_id', $user->id)
+        $commissions = TransactionItem::where(function ($q) use ($user) {
+                $q->where('barber_id', $user->id)
+                  ->orWhere('nail_technician_id', $user->id);
+            })
             ->where('item_type', 'service')
             ->whereHas('transaction', function($q) use ($startDate, $endDate) {
                 $q->whereBetween('created_at', [$startDate, $endDate])
                   ->where('status', 'completed');
             })
             ->with(['transaction'])
-            ->get();
+            ->get()
+            ->map(function ($item) use ($user) {
+                $earned = ($item->barber_id == $user->id ? (float) $item->commission_amount : 0)
+                    + ($item->nail_technician_id == $user->id ? (float) $item->nail_commission_amount : 0);
+                $item->earned_commission = $earned;
+                return $item;
+            });
 
         // Group by date for the summary list
         $dailySummary = $commissions->groupBy(function($item) {
@@ -58,7 +67,7 @@ class BarberCommissionController extends Controller
             return [
                 'date' => $date,
                 'formatted_date' => Carbon::parse($date)->translatedFormat('d F Y'),
-                'total_commission' => $items->sum('commission_amount'),
+                'total_commission' => $items->sum('earned_commission'),
                 'total_services' => (int) $items->sum('quantity'),
                 'items' => $items->map(function($i) {
                     return [
@@ -66,7 +75,7 @@ class BarberCommissionController extends Controller
                         'service_name' => $i->item_name,
                         'quantity' => (int) $i->quantity,
                         'price' => $i->total_price,
-                        'commission' => $i->commission_amount,
+                        'commission' => $i->earned_commission,
                         'time' => $i->transaction->created_at->format('H:i'),
                     ];
                 })
@@ -75,7 +84,7 @@ class BarberCommissionController extends Controller
 
         return Inertia::render('Barber/Commissions/Index', [
             'summary' => [
-                'total_commission' => $commissions->sum('commission_amount'),
+                'total_commission' => $commissions->sum('earned_commission'),
                 'total_services' => (int) $commissions->sum('quantity'),
                 'daily_breakdown' => $dailySummary,
             ],

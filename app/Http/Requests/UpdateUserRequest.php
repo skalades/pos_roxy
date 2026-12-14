@@ -28,7 +28,7 @@ class UpdateUserRequest extends FormRequest
             'name' => 'required|string|max:255',
             'email' => 'required|string|lowercase|email|max:255|unique:users,email,'.$user->id,
             'phone' => 'nullable|string|max:20',
-            'role' => 'required|string|in:super_admin,admin,manager,cashier,barber',
+            'role' => 'required|string|in:super_admin,admin,manager,cashier,barber,nail_technician',
             'branch_id' => 'nullable|exists:branches,id',
             'password' => ['nullable', 'confirmed', \Illuminate\Validation\Rules\Password::defaults()],
             'commission_rate' => 'nullable|numeric|min:0|max:100',

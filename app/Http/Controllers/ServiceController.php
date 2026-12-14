@@ -58,8 +58,13 @@ class ServiceController extends Controller
             // Komisi transaksi dihitung dari users.commission_rate (setting per barber).
             'commission_rate' => 'nullable|numeric|min:0|max:100',
             'is_active' => 'boolean',
+            'requires_barber' => 'boolean',
+            'requires_nail_technician' => 'boolean',
             'image' => 'nullable|string',
         ]);
+
+        $validated['requires_barber'] = $request->boolean('requires_barber', true);
+        $validated['requires_nail_technician'] = $request->boolean('requires_nail_technician', false);
 
         Service::create($validated);
 
@@ -81,8 +86,13 @@ class ServiceController extends Controller
             // Komisi transaksi dihitung dari users.commission_rate (setting per barber).
             'commission_rate' => 'nullable|numeric|min:0|max:100',
             'is_active' => 'boolean',
+            'requires_barber' => 'boolean',
+            'requires_nail_technician' => 'boolean',
             'image' => 'nullable|string',
         ]);
+
+        $validated['requires_barber'] = $request->boolean('requires_barber', true);
+        $validated['requires_nail_technician'] = $request->boolean('requires_nail_technician', false);
 
         $service->update($validated);
 

@@ -142,11 +142,16 @@ export default function Index({ services, categories, branches, filters }) {
                                     </div>
                                     <div className="pt-2 pr-16">
                                         <h3 className="text-xl font-black text-slate-800 leading-tight mb-2 group-hover:text-roxy-primary transition-colors">{service.name}</h3>
-                                        <div className="flex items-center gap-2">
+                                        <div className="flex items-center gap-2 flex-wrap">
                                             <Tag size={12} className="text-slate-400" />
                                             <span className="text-[10px] font-black text-indigo-600 uppercase tracking-widest">
                                                 {service.category?.name || 'Uncategorized'}
                                             </span>
+                                            {service.requires_nail_technician && (
+                                                <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-rose-50 text-rose-600 border border-rose-100">
+                                                    Medi Pedi
+                                                </span>
+                                            )}
                                         </div>
                                     </div>
                                 </div>

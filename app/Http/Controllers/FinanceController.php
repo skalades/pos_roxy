@@ -115,8 +115,8 @@ class FinanceController extends Controller
             })
             ->groupBy('item_name')
             ->get();
-        // 6. Barber Performance
-        $barbers = User::where('role', 'barber')
+        // 6. Barber & Nail Technician Performance
+        $barbers = User::whereIn('role', ['barber', 'nail_technician'])
             ->when($branchId, fn($q) => $q->where('branch_id', $branchId))
             ->select('id', 'name')
             ->get();
@@ -130,9 +130,12 @@ class FinanceController extends Controller
                         'transaction_items.item_name',
                         DB::raw('SUM(transaction_items.quantity) as qty'),
                         DB::raw('SUM(transaction_items.total_price) as total'),
-                        DB::raw('SUM(transaction_items.commission_amount) as total_commission')
+                        DB::raw('SUM(CASE WHEN transaction_items.barber_id = ' . (int) $barberId . ' THEN transaction_items.commission_amount ELSE 0 END + CASE WHEN transaction_items.nail_technician_id = ' . (int) $barberId . ' THEN transaction_items.nail_commission_amount ELSE 0 END) as total_commission')
                     )
-                    ->where('transaction_items.barber_id', $barberId)
+                    ->where(function ($q) use ($barberId) {
+                        $q->where('transaction_items.barber_id', $barberId)
+                          ->orWhere('transaction_items.nail_technician_id', $barberId);
+                    })
                     ->where('transactions.status', 'completed')
                     ->whereBetween('transactions.created_at', [$startDate . ' 00:00:00', $endDate . ' 23:59:59'])
                     ->when($branchId, fn($q) => $q->where('transactions.branch_id', $branchId))
@@ -153,7 +156,7 @@ class FinanceController extends Controller
         }
         // Attendance Monitoring
         $payrollService = new PayrollService();
-        $usersQuery = User::whereIn('role', ['barber', 'staff', 'manager'])
+        $usersQuery = User::whereIn('role', ['barber', 'nail_technician', 'staff', 'manager'])
             ->where(function ($q) use ($endDate) {
                 $q->where(function ($sub) use ($endDate) {
                     $sub->whereNotNull('hire_date')

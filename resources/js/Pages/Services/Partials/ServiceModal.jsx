@@ -16,6 +16,8 @@ export default function ServiceModal({ show, onClose, service = null, categories
         price: 0,
         duration_minutes: 30,
         is_active: true,
+        requires_barber: true,
+        requires_nail_technician: false,
         image: '',
     });
 
@@ -29,6 +31,8 @@ export default function ServiceModal({ show, onClose, service = null, categories
                 price: service.price || 0,
                 duration_minutes: service.duration_minutes || 30,
                 is_active: service.is_active ?? true,
+                requires_barber: service.requires_barber ?? true,
+                requires_nail_technician: service.requires_nail_technician ?? false,
                 image: service.image || '',
             });
         } else {
@@ -172,7 +176,7 @@ export default function ServiceModal({ show, onClose, service = null, categories
                                 </div>
                                 <div>
                                     <p className="text-xs font-black text-amber-700 uppercase tracking-widest">Komisi Otomatis</p>
-                                    <p className="text-[11px] text-amber-600 font-medium mt-0.5">Komisi dihitung otomatis dari <span className="font-black">Rate Komisi Barber</span> yang melayani. Atur di menu <span className="font-black">Manajemen User</span>.</p>
+                                    <p className="text-[11px] text-amber-600 font-medium mt-0.5">Komisi dihitung otomatis dari <span className="font-black">Rate Komisi Pegawai</span> yang melayani (Barber / Nail Technician). Atur di menu <span className="font-black">Manajemen User</span>.</p>
                                 </div>
                             </div>
 
@@ -188,20 +192,54 @@ export default function ServiceModal({ show, onClose, service = null, categories
                                 <InputError message={errors.image} />
                             </div>
 
-                            <div className="flex items-center justify-between p-6 bg-slate-50 rounded-[2rem] mt-4">
-                                <div>
-                                    <p className="text-sm font-black text-slate-700 uppercase tracking-tight">Status Layanan</p>
-                                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">{data.is_active ? 'Aktif di POS' : 'Disembunyikan'}</p>
+                            <div className="space-y-3 mt-4">
+                                <div className="flex items-center justify-between p-5 bg-slate-50 rounded-[1.75rem]">
+                                    <div>
+                                        <p className="text-sm font-black text-slate-700 uppercase tracking-tight">Petugas Barber</p>
+                                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">{data.requires_barber ? 'Pilih Barber di POS' : 'Tanpa Barber'}</p>
+                                    </div>
+                                    <label className="relative inline-flex items-center cursor-pointer">
+                                        <input 
+                                            type="checkbox" 
+                                            className="sr-only peer"
+                                            checked={data.requires_barber}
+                                            onChange={e => setData('requires_barber', e.target.checked)}
+                                        />
+                                        <div className="w-14 h-7 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-roxy-primary"></div>
+                                    </label>
                                 </div>
-                                <label className="relative inline-flex items-center cursor-pointer">
-                                    <input 
-                                        type="checkbox" 
-                                        className="sr-only peer"
-                                        checked={data.is_active}
-                                        onChange={e => setData('is_active', e.target.checked)}
-                                    />
-                                    <div className="w-14 h-7 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-roxy-primary"></div>
-                                </label>
+
+                                <div className="flex items-center justify-between p-5 bg-slate-50 rounded-[1.75rem]">
+                                    <div>
+                                        <p className="text-sm font-black text-slate-700 uppercase tracking-tight">Layanan Medi Pedi</p>
+                                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">{data.requires_nail_technician ? 'Pilih Nail Technician di POS' : 'Tanpa Nail Technician'}</p>
+                                    </div>
+                                    <label className="relative inline-flex items-center cursor-pointer">
+                                        <input 
+                                            type="checkbox" 
+                                            className="sr-only peer"
+                                            checked={data.requires_nail_technician}
+                                            onChange={e => setData('requires_nail_technician', e.target.checked)}
+                                        />
+                                        <div className="w-14 h-7 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-500"></div>
+                                    </label>
+                                </div>
+
+                                <div className="flex items-center justify-between p-5 bg-slate-50 rounded-[1.75rem]">
+                                    <div>
+                                        <p className="text-sm font-black text-slate-700 uppercase tracking-tight">Status Layanan</p>
+                                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">{data.is_active ? 'Aktif di POS' : 'Disembunyikan'}</p>
+                                    </div>
+                                    <label className="relative inline-flex items-center cursor-pointer">
+                                        <input 
+                                            type="checkbox" 
+                                            className="sr-only peer"
+                                            checked={data.is_active}
+                                            onChange={e => setData('is_active', e.target.checked)}
+                                        />
+                                        <div className="w-14 h-7 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-roxy-primary"></div>
+                                    </label>
+                                </div>
                             </div>
                         </div>
                     </div>

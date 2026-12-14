@@ -26,8 +26,8 @@ export default function Dashboard({ config, filters }) {
             <Head title="Dashboard Operasional" />
 
             <div className="max-w-7xl mx-auto space-y-8">
-                {/* Filter Rentang Tanggal khusus Level Barber */}
-                {auth.user.role === 'barber' && (
+                {/* Filter Rentang Tanggal khusus Level Barber & Nail Technician */}
+                {(auth.user.role === 'barber' || auth.user.role === 'nail_technician') && (
                     <DashboardDateFilter filters={filters || config.filters} />
                 )}
 

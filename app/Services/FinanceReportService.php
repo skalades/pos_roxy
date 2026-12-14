@@ -83,10 +83,10 @@ class FinanceReportService extends BaseService
             $q->whereBetween('created_at', $dateRange)
               ->where('status', 'completed');
             if ($branchId) $q->where('branch_id', $branchId);
-        })->sum('commission_amount');
+        })->sum(DB::raw('commission_amount + nail_commission_amount'));
 
-        // 2. Barber Commission Breakdown
-        $barberCommissions = TransactionItem::select(
+        // 2. Barber & Nail Technician Commission Breakdown
+        $barberRows = TransactionItem::select(
                 'barber_id',
                 DB::raw('SUM(commission_amount) as total_commission'),
                 DB::raw('SUM(quantity) as total_services')
@@ -100,6 +100,47 @@ class FinanceReportService extends BaseService
             ->with('barber')
             ->groupBy('barber_id')
             ->get();
+
+        $nailRows = TransactionItem::select(
+                'nail_technician_id',
+                DB::raw('SUM(nail_commission_amount) as total_commission'),
+                DB::raw('SUM(quantity) as total_services')
+            )
+            ->whereNotNull('nail_technician_id')
+            ->whereHas('transaction', function($q) use ($dateRange, $branchId) {
+                $q->whereBetween('created_at', $dateRange)
+                  ->where('status', 'completed');
+                if ($branchId) $q->where('branch_id', $branchId);
+            })
+            ->with('nailTechnician')
+            ->groupBy('nail_technician_id')
+            ->get();
+
+        $mergedStaffStats = [];
+        foreach ($barberRows as $row) {
+            $uid = $row->barber_id;
+            $mergedStaffStats[$uid] = (object) [
+                'barber_id' => $uid,
+                'barber' => $row->barber,
+                'total_commission' => (float) $row->total_commission,
+                'total_services' => (int) $row->total_services,
+            ];
+        }
+        foreach ($nailRows as $row) {
+            $uid = $row->nail_technician_id;
+            if (isset($mergedStaffStats[$uid])) {
+                $mergedStaffStats[$uid]->total_commission += (float) $row->total_commission;
+                $mergedStaffStats[$uid]->total_services += (int) $row->total_services;
+            } else {
+                $mergedStaffStats[$uid] = (object) [
+                    'barber_id' => $uid,
+                    'barber' => $row->nailTechnician,
+                    'total_commission' => (float) $row->total_commission,
+                    'total_services' => (int) $row->total_services,
+                ];
+            }
+        }
+        $barberCommissions = collect(array_values($mergedStaffStats));
 
         // 3. Payment Method Distribution
         $paymentDistribution = Transaction::select('payment_method', DB::raw('SUM(total_amount) as total'), DB::raw('COUNT(*) as count'))

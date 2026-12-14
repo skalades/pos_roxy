@@ -118,6 +118,11 @@ export default function PosCartDrawer({
                                             <User size={8} /> {item.barber_name}
                                         </span>
                                     )}
+                                    {item.nail_technician_name && (
+                                        <span className="text-[7px] lg:text-[10px] bg-rose-500/10 text-rose-300 px-1.5 py-0.5 rounded-md font-bold flex items-center gap-1 border border-rose-500/20">
+                                            <User size={8} /> {item.nail_technician_name}
+                                        </span>
+                                    )}
                                 </div>
                             </div>
                             <div className="flex items-center gap-1 lg:gap-2 bg-white/10 lg:bg-white/5 rounded-lg lg:rounded-xl p-1 border border-white/10 shrink-0">
