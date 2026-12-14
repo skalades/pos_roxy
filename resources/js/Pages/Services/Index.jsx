@@ -9,7 +9,8 @@ import {
     Trash2, 
     Clock,
     Tag,
-    Image as ImageIcon
+    Image as ImageIcon,
+    Store
 } from 'lucide-react';
 import ServiceModal from './Partials/ServiceModal';
 import PageHeader from '@/Components/PageHeader';
@@ -19,15 +20,29 @@ export default function Index({ services, categories, branches, filters }) {
     const [selectedService, setSelectedService] = useState(null);
     const [search, setSearch] = useState(filters.search || '');
     const [categoryId, setCategoryId] = useState(filters.category_id || '');
+    const [branchId, setBranchId] = useState(filters.branch_id || '');
+
+    const applyFilters = (nextSearch = search, nextCategory = categoryId, nextBranch = branchId) => {
+        router.get(
+            route('services.index'),
+            { search: nextSearch, category_id: nextCategory, branch_id: nextBranch },
+            { preserveState: true }
+        );
+    };
 
     const handleSearch = (e) => {
         e.preventDefault();
-        router.get(route('services.index'), { search, category_id: categoryId }, { preserveState: true });
+        applyFilters(search, categoryId, branchId);
     };
 
     const handleFilterCategory = (id) => {
         setCategoryId(id);
-        router.get(route('services.index'), { search, category_id: id }, { preserveState: true });
+        applyFilters(search, id, branchId);
+    };
+
+    const handleFilterBranch = (id) => {
+        setBranchId(id);
+        applyFilters(search, categoryId, id);
     };
 
     const handleEdit = (service) => {
@@ -91,6 +106,27 @@ export default function Index({ services, categories, branches, filters }) {
                                 onChange={(e) => setSearch(e.target.value)}
                             />
                         </form>
+                    </div>
+
+                    <div className="bg-white/70 backdrop-blur-xl border border-white p-4 rounded-[2rem] shadow-xl shadow-slate-200/50 lg:w-64">
+                        <div className="relative">
+                            <div className="absolute inset-y-0 left-5 flex items-center pointer-events-none text-slate-400">
+                                <Store size={18} />
+                            </div>
+                            <select
+                                value={branchId}
+                                onChange={(e) => handleFilterBranch(e.target.value)}
+                                className="w-full pl-12 pr-8 py-4 bg-slate-50/50 border-transparent rounded-2xl focus:ring-4 focus:ring-roxy-primary/10 focus:border-roxy-primary focus:bg-white transition-all font-bold text-slate-700 text-sm cursor-pointer"
+                            >
+                                <option value="">Semua Cabang</option>
+                                <option value="global">Global (Semua Cabang)</option>
+                                {branches.map((branch) => (
+                                    <option key={branch.id} value={branch.id}>
+                                        {branch.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
                     </div>
 
                     <div className="flex bg-white/70 backdrop-blur-xl border border-white p-2 rounded-[2rem] shadow-xl shadow-slate-200/50 overflow-x-auto no-scrollbar max-w-full lg:max-w-md">

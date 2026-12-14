@@ -35,11 +35,19 @@ class ServiceController extends Controller
             $query->where('category_id', $request->category_id);
         }
 
+        if ($request->filled('branch_id')) {
+            if ($request->branch_id === 'global') {
+                $query->whereNull('branch_id');
+            } else {
+                $query->where('branch_id', $request->branch_id);
+            }
+        }
+
         return Inertia::render('Services/Index', [
             'services' => $query->latest()->get(),
             'categories' => Category::where('type', 'service')->get(),
             'branches' => Branch::all(),
-            'filters' => $request->only(['search', 'category_id']),
+            'filters' => $request->only(['search', 'category_id', 'branch_id']),
         ]);
     }
 
