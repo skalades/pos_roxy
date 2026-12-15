@@ -74,7 +74,7 @@ class TransactionController extends Controller
 
     public function show($id)
     {
-        $transaction = Transaction::with(['customer', 'cashier', 'items.item', 'items.barber', 'branch'])
+        $transaction = Transaction::with(['customer', 'cashier', 'items.item', 'items.barber', 'items.nailTechnician', 'branch'])
             ->findOrFail($id);
             
         return response()->json($transaction);

@@ -65,7 +65,9 @@ export default function PaymentModal({ show, onClose, total, onConfirm, processi
                 quantity: item.quantity,
                 price: item.price,
                 barber_name: item.barber_name,
-                commission_rate: item.commission_rate
+                commission_rate: item.commission_rate,
+                nail_technician_name: item.nail_technician_name,
+                nail_commission_rate: item.nail_commission_rate
             })),
             total: total,
             payment: paidAmount,
