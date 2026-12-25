@@ -2,9 +2,12 @@
 
 namespace App\Services;
 
+use App\Models\CashOperation;
 use App\Models\Shift;
 use App\Models\Transaction;
-use App\Models\CashOperation;
+use App\Models\TransactionItem;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
 
 class ShiftService extends BaseService
 {
@@ -16,6 +19,136 @@ class ShiftService extends BaseService
         return Shift::where('user_id', $userId)
             ->where('status', 'open')
             ->first();
+    }
+
+    /**
+     * Hitung seluruh metrik shift lengkap hanya dalam 3-4 query terindeks (menggantikan 11 query + 6 whereHas).
+     *
+     * @return array<string, mixed>
+     */
+    public function getFullShiftMetrics(Shift $shift): array
+    {
+        // 1. Rekap transaksi completed per payment_method sekaligus total diskon (1 query menggunakan trx_shift_status_del_idx)
+        $paymentRows = $shift->transactions()
+            ->where('status', 'completed')
+            ->select(
+                'payment_method',
+                DB::raw('COALESCE(SUM(total_amount), 0) as total'),
+                DB::raw('COALESCE(SUM(discount_amount), 0) as discount_sum')
+            )
+            ->groupBy('payment_method')
+            ->get();
+
+        $paymentSummary = [];
+        $cashSales = 0.0;
+        $totalDiscount = 0.0;
+
+        foreach ($paymentRows as $row) {
+            $paymentSummary[$row->payment_method] = $row->total;
+            if ($row->payment_method === 'cash') {
+                $cashSales = (float) $row->total;
+            }
+            $totalDiscount += (float) $row->discount_sum;
+        }
+
+        // 2. Total pengeluaran kas shift (1 query menggunakan cash_operations_shift_id_type_index)
+        $cashExpenses = $this->calculateCashExpenses($shift);
+        $expectedBalance = (float) $shift->opening_balance + $cashSales - $cashExpenses;
+
+        // 3. Ambil seluruh item transaksi completed dalam shift ini dalam 1 query JOIN (menggantikan 6 query whereHas)
+        $items = TransactionItem::query()
+            ->join('transactions', 'transaction_items.transaction_id', '=', 'transactions.id')
+            ->whereNull('transactions.deleted_at')
+            ->where('transactions.shift_id', $shift->id)
+            ->where('transactions.status', 'completed')
+            ->select([
+                'transaction_items.item_type',
+                'transaction_items.item_name',
+                'transaction_items.quantity',
+                'transaction_items.total_price',
+                'transaction_items.barber_id',
+                'transaction_items.commission_amount',
+                'transaction_items.nail_technician_id',
+                'transaction_items.nail_commission_amount',
+            ])
+            ->get();
+
+        $staffIds = $items->pluck('barber_id')
+            ->merge($items->pluck('nail_technician_id'))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $staffNames = !empty($staffIds)
+            ? User::whereIn('id', $staffIds)->pluck('name', 'id')
+            : collect();
+
+        $staffCommissions = [];
+        $servicesTotal = 0.0;
+        $productsTotal = 0.0;
+        $servicesMap = [];
+        $productsMap = [];
+
+        foreach ($items as $item) {
+            $qty = (int) $item->quantity;
+            $price = (float) $item->total_price;
+
+            if ($item->item_type === 'service') {
+                $servicesTotal += $price;
+                if (!isset($servicesMap[$item->item_name])) {
+                    $servicesMap[$item->item_name] = ['item_name' => $item->item_name, 'qty' => 0, 'total' => 0.0];
+                }
+                $servicesMap[$item->item_name]['qty'] += $qty;
+                $servicesMap[$item->item_name]['total'] += $price;
+            } elseif ($item->item_type === 'product') {
+                $productsTotal += $price;
+                if (!isset($productsMap[$item->item_name])) {
+                    $productsMap[$item->item_name] = ['item_name' => $item->item_name, 'qty' => 0, 'total' => 0.0];
+                }
+                $productsMap[$item->item_name]['qty'] += $qty;
+                $productsMap[$item->item_name]['total'] += $price;
+            }
+
+            if (!empty($item->barber_id)) {
+                $bid = (int) $item->barber_id;
+                if (!isset($staffCommissions[$bid])) {
+                    $staffCommissions[$bid] = [
+                        'name'  => $staffNames[$bid] ?? 'Unknown',
+                        'total' => 0.0,
+                    ];
+                }
+                $staffCommissions[$bid]['total'] += (float) $item->commission_amount;
+            }
+
+            if (!empty($item->nail_technician_id)) {
+                $nid = (int) $item->nail_technician_id;
+                if (!isset($staffCommissions[$nid])) {
+                    $staffCommissions[$nid] = [
+                        'name'  => $staffNames[$nid] ?? 'Unknown',
+                        'total' => 0.0,
+                    ];
+                }
+                $staffCommissions[$nid]['total'] += (float) $item->nail_commission_amount;
+            }
+        }
+
+        // 4. Rincian diskon (hanya jalankan query bila ada diskon > 0)
+        $discountBreakdown = $totalDiscount > 0 ? $this->getDiscountBreakdown($shift) : [];
+
+        return [
+            'cash_sales'         => $cashSales,
+            'cash_expenses'      => $cashExpenses,
+            'expected_balance'   => $expectedBalance,
+            'payment_summary'    => $paymentSummary,
+            'barber_commissions' => array_values($staffCommissions),
+            'services_total'     => $servicesTotal,
+            'products_total'     => $productsTotal,
+            'services_breakdown' => array_values($servicesMap),
+            'products_breakdown' => array_values($productsMap),
+            'total_discount'     => $totalDiscount,
+            'discount_breakdown' => $discountBreakdown,
+        ];
     }
 
     /**
@@ -59,7 +192,7 @@ class ShiftService extends BaseService
     {
         return $shift->transactions()
             ->where('status', 'completed')
-            ->select('payment_method', \DB::raw('SUM(total_amount) as total'))
+            ->select('payment_method', DB::raw('SUM(total_amount) as total'))
             ->groupBy('payment_method')
             ->get()
             ->pluck('total', 'payment_method')
@@ -67,48 +200,11 @@ class ShiftService extends BaseService
     }
 
     /**
-     * Rekap komisi per barber.
+     * Rekap komisi per barber & nail technician (indexed JOIN).
      */
     public function getBarberCommissions(Shift $shift): array
     {
-        $barberRows = \App\Models\TransactionItem::whereHas('transaction', function($query) use ($shift) {
-                $query->where('shift_id', $shift->id)->where('status', 'completed');
-            })
-            ->whereNotNull('barber_id')
-            ->with('barber:id,name')
-            ->select('barber_id', \DB::raw('SUM(commission_amount) as total'))
-            ->groupBy('barber_id')
-            ->get();
-
-        $nailRows = \App\Models\TransactionItem::whereHas('transaction', function($query) use ($shift) {
-                $query->where('shift_id', $shift->id)->where('status', 'completed');
-            })
-            ->whereNotNull('nail_technician_id')
-            ->with('nailTechnician:id,name')
-            ->select('nail_technician_id', \DB::raw('SUM(nail_commission_amount) as total'))
-            ->groupBy('nail_technician_id')
-            ->get();
-
-        $merged = [];
-        foreach ($barberRows as $item) {
-            $merged[$item->barber_id] = [
-                'name' => $item->barber->name ?? 'Unknown',
-                'total' => (float) $item->total,
-            ];
-        }
-        foreach ($nailRows as $item) {
-            $uid = $item->nail_technician_id;
-            if (isset($merged[$uid])) {
-                $merged[$uid]['total'] += (float) $item->total;
-            } else {
-                $merged[$uid] = [
-                    'name' => $item->nailTechnician->name ?? 'Unknown',
-                    'total' => (float) $item->total,
-                ];
-            }
-        }
-
-        return array_values($merged);
+        return $this->getFullShiftMetrics($shift)['barber_commissions'];
     }
 
     /**
@@ -116,11 +212,12 @@ class ShiftService extends BaseService
      */
     public function getServicesTotal(Shift $shift): float
     {
-        return (float) \App\Models\TransactionItem::whereHas('transaction', function($query) use ($shift) {
-                $query->where('shift_id', $shift->id)->where('status', 'completed');
-            })
-            ->where('item_type', 'service')
-            ->sum('total_price');
+        return (float) TransactionItem::join('transactions', 'transaction_items.transaction_id', '=', 'transactions.id')
+            ->whereNull('transactions.deleted_at')
+            ->where('transactions.shift_id', $shift->id)
+            ->where('transactions.status', 'completed')
+            ->where('transaction_items.item_type', 'service')
+            ->sum('transaction_items.total_price');
     }
 
     /**
@@ -128,11 +225,12 @@ class ShiftService extends BaseService
      */
     public function getProductsTotal(Shift $shift): float
     {
-        return (float) \App\Models\TransactionItem::whereHas('transaction', function($query) use ($shift) {
-                $query->where('shift_id', $shift->id)->where('status', 'completed');
-            })
-            ->where('item_type', 'product')
-            ->sum('total_price');
+        return (float) TransactionItem::join('transactions', 'transaction_items.transaction_id', '=', 'transactions.id')
+            ->whereNull('transactions.deleted_at')
+            ->where('transactions.shift_id', $shift->id)
+            ->where('transactions.status', 'completed')
+            ->where('transaction_items.item_type', 'product')
+            ->sum('transaction_items.total_price');
     }
 
     /**
@@ -140,12 +238,17 @@ class ShiftService extends BaseService
      */
     public function getServicesBreakdown(Shift $shift): array
     {
-        return \App\Models\TransactionItem::whereHas('transaction', function($query) use ($shift) {
-                $query->where('shift_id', $shift->id)->where('status', 'completed');
-            })
-            ->where('item_type', 'service')
-            ->select('item_name', \DB::raw('SUM(quantity) as qty'), \DB::raw('SUM(total_price) as total'))
-            ->groupBy('item_name')
+        return TransactionItem::join('transactions', 'transaction_items.transaction_id', '=', 'transactions.id')
+            ->whereNull('transactions.deleted_at')
+            ->where('transactions.shift_id', $shift->id)
+            ->where('transactions.status', 'completed')
+            ->where('transaction_items.item_type', 'service')
+            ->select(
+                'transaction_items.item_name',
+                DB::raw('SUM(transaction_items.quantity) as qty'),
+                DB::raw('SUM(transaction_items.total_price) as total')
+            )
+            ->groupBy('transaction_items.item_name')
             ->get()
             ->toArray();
     }
@@ -155,12 +258,17 @@ class ShiftService extends BaseService
      */
     public function getProductsBreakdown(Shift $shift): array
     {
-        return \App\Models\TransactionItem::whereHas('transaction', function($query) use ($shift) {
-                $query->where('shift_id', $shift->id)->where('status', 'completed');
-            })
-            ->where('item_type', 'product')
-            ->select('item_name', \DB::raw('SUM(quantity) as qty'), \DB::raw('SUM(total_price) as total'))
-            ->groupBy('item_name')
+        return TransactionItem::join('transactions', 'transaction_items.transaction_id', '=', 'transactions.id')
+            ->whereNull('transactions.deleted_at')
+            ->where('transactions.shift_id', $shift->id)
+            ->where('transactions.status', 'completed')
+            ->where('transaction_items.item_type', 'product')
+            ->select(
+                'transaction_items.item_name',
+                DB::raw('SUM(transaction_items.quantity) as qty'),
+                DB::raw('SUM(transaction_items.total_price) as total')
+            )
+            ->groupBy('transaction_items.item_name')
             ->get()
             ->toArray();
     }
@@ -183,16 +291,17 @@ class ShiftService extends BaseService
         $transactions = $shift->transactions()
             ->where('status', 'completed')
             ->where('discount_amount', '>', 0)
-            ->with('items')
+            ->with('items:id,transaction_id,item_name')
+            ->select(['id', 'shift_id', 'transaction_number', 'discount_amount'])
             ->get();
 
         $breakdown = [];
         foreach ($transactions as $trx) {
             $itemNames = $trx->items->pluck('item_name')->implode(', ');
             $breakdown[] = [
-                'trx_number' => $trx->transaction_number,
-                'items' => $itemNames,
-                'discount_amount' => (float) $trx->discount_amount
+                'trx_number'      => $trx->transaction_number,
+                'items'           => $itemNames,
+                'discount_amount' => (float) $trx->discount_amount,
             ];
         }
 
