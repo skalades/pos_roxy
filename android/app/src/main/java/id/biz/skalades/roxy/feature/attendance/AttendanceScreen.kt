@@ -2,22 +2,32 @@ package id.biz.skalades.roxy.feature.attendance
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import id.biz.skalades.roxy.core.design.*
@@ -27,7 +37,14 @@ import id.biz.skalades.roxy.core.network.ApiResult
 import id.biz.skalades.roxy.core.util.Formatters
 import id.biz.skalades.roxy.data.model.AttendanceIndexResponseDto
 import id.biz.skalades.roxy.data.repository.RoxyRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 @Composable
 fun AttendanceScreen(repo: RoxyRepository) {
@@ -37,22 +54,35 @@ fun AttendanceScreen(repo: RoxyRepository) {
     var loading by remember { mutableStateOf(true) }
     var submitting by remember { mutableStateOf(false) }
     var data by remember { mutableStateOf<AttendanceIndexResponseDto?>(null) }
+    var selectedDate by remember { mutableStateOf(Formatters.todayIso()) }
+    var selectedBranchId by remember { mutableStateOf<Long?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
     var pendingMode by remember { mutableStateOf("in") } // in | out
-    var capturedBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var lat by remember { mutableStateOf<Double?>(null) }
     var lng by remember { mutableStateOf<Double?>(null) }
+    var previewPhoto by remember { mutableStateOf<Pair<String, String>?>(null) } // label, url
 
-    fun load() {
+    fun load(date: String = selectedDate, branchId: Long? = selectedBranchId) {
+        selectedDate = date
+        selectedBranchId = branchId
         loading = true
         scope.launch {
-            when (val res = repo.attendance()) {
+            when (val res = repo.attendance(date = date, branchId = branchId)) {
                 is ApiResult.Success -> data = res.data
                 is ApiResult.Error -> { isError = true; message = res.message }
             }
             loading = false
         }
+    }
+
+    fun shiftDate(deltaDays: Int) {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val cal = Calendar.getInstance()
+        runCatching { sdf.parse(selectedDate)?.let { cal.time = it } }
+        cal.add(Calendar.DAY_OF_MONTH, deltaDays)
+        load(date = sdf.format(cal.time))
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
@@ -94,6 +124,8 @@ fun AttendanceScreen(repo: RoxyRepository) {
 
     LaunchedEffect(Unit) { load() }
 
+    val baseUrl = repo.sessionStore.baseUrl
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -102,7 +134,7 @@ fun AttendanceScreen(repo: RoxyRepository) {
         item {
             RoxyPageHeader(
                 title = "Absen Selfie",
-                subtitle = data?.branch?.name ?: "GPS & Foto Selfie",
+                subtitle = if (data?.isAdmin == true) "Presensi & Monitoring Kehadiran Staff" else (data?.branch?.name ?: "GPS & Foto Selfie"),
                 trailing = { IconButton(onClick = { load() }) { Icon(Icons.Rounded.Refresh, null, tint = RoxyColors.Primary) } }
             )
         }
@@ -113,7 +145,7 @@ fun AttendanceScreen(repo: RoxyRepository) {
             val today = data?.attendance
             item {
                 RoxyCard {
-                    Text("Status Hari Ini", style = MaterialTheme.typography.titleMedium)
+                    Text("Absensi Saya Hari Ini", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
                     RoxyKeyValueRow("Masuk", Formatters.shortDateTime(today?.clockInAt))
                     RoxyKeyValueRow("Pulang", Formatters.shortDateTime(today?.clockOutAt))
@@ -138,7 +170,7 @@ fun AttendanceScreen(repo: RoxyRepository) {
                         )
                         RoxyPrimaryButton(
                             text = "Absen Pulang",
-                            icon = Icons.Rounded.Logout,
+                            icon = Icons.AutoMirrored.Rounded.Logout,
                             containerColor = RoxyColors.Ink,
                             enabled = today?.clockInAt != null && today.clockOutAt == null,
                             modifier = Modifier.weight(1f),
@@ -148,28 +180,152 @@ fun AttendanceScreen(repo: RoxyRepository) {
                 }
             }
 
-            if (data?.isAdmin == true && !data?.allAttendances.isNullOrEmpty()) {
-                item { Text("MONITOR ABSENSI HARI INI", style = MaterialTheme.typography.labelMedium) }
-                items(data!!.allAttendances, key = { it.id }) { row ->
-                    RoxyCard(padding = PaddingValues(14.dp)) {
-                        Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.weight(1f)) {
-                                Text(row.user?.name ?: "-", style = MaterialTheme.typography.titleMedium)
-                                Text(row.branch?.name ?: "-", style = MaterialTheme.typography.bodyMedium)
+            // Monitoring Kehadiran (selalu tampil untuk manager, admin, super_admin)
+            if (data?.isAdmin == true) {
+                item {
+                    RoxyCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text("MONITOR KEHADIRAN", style = MaterialTheme.typography.labelMedium)
+                                Text(selectedDate, style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"))
                             }
-                            RoxyStatusBadge(
-                                if (row.clockInOnTime == true) "On Time" else "Telat ${row.lateMinutes}m",
-                                if (row.clockInOnTime == true) "emerald" else "rose"
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                IconButton(onClick = { shiftDate(-1) }) {
+                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "Hari sebelumnya")
+                                }
+                                TextButton(onClick = { load(date = Formatters.todayIso()) }) {
+                                    Text("Hari Ini")
+                                }
+                                IconButton(onClick = { shiftDate(1) }) {
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Hari berikutnya")
+                                }
+                            }
                         }
-                        Spacer(Modifier.height(6.dp))
-                        RoxyKeyValueRow("Masuk", Formatters.shortDateTime(row.clockInAt))
-                        RoxyKeyValueRow("Pulang", Formatters.shortDateTime(row.clockOutAt))
+
+                        if (data?.isSuperAdmin == true && !data?.branches.isNullOrEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilterChip(
+                                    selected = selectedBranchId == null,
+                                    onClick = { load(branchId = null) },
+                                    label = { Text("Semua Cabang") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = RoxyColors.Primary,
+                                        selectedLabelColor = Color.White
+                                    )
+                                )
+                                data!!.branches.forEach { b ->
+                                    FilterChip(
+                                        selected = selectedBranchId == b.id,
+                                        onClick = { load(branchId = b.id) },
+                                        label = { Text(b.name ?: "-") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = RoxyColors.Primary,
+                                            selectedLabelColor = Color.White
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        val totalRows = data?.allAttendances.orEmpty().size
+                        val lateRows = data?.allAttendances.orEmpty().count { it.clockInOnTime != true }
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            RoxyStatusBadge("Hadir: $totalRows", "emerald")
+                            RoxyStatusBadge("Terlambat: $lateRows", if (lateRows > 0) "rose" else "slate")
+                        }
+                    }
+                }
+
+                val rows = data?.allAttendances.orEmpty()
+                if (loading) {
+                    item { RoxyLoadingBox() }
+                } else if (rows.isEmpty()) {
+                    item {
+                        RoxyEmptyState(
+                            icon = Icons.Rounded.Schedule,
+                            title = "Belum ada data presensi",
+                            subtitle = "Tidak ada staff yang absen pada tanggal $selectedDate."
+                        )
+                    }
+                } else {
+                    items(rows, key = { it.id }) { row ->
+                        val isLate = row.clockInOnTime != true
+                        RoxyCard(
+                            borderColor = if (isLate) RoxyColors.DangerBorder else RoxyColors.Border,
+                            padding = PaddingValues(14.dp)
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(row.user?.name ?: "Staff", style = MaterialTheme.typography.titleMedium)
+                                    Text(row.branch?.name ?: "Tanpa Cabang", style = MaterialTheme.typography.bodyMedium)
+                                }
+                                RoxyStatusBadge(
+                                    if (!isLate) "Tepat Waktu" else "Telat ${row.lateMinutes}m",
+                                    if (!isLate) "emerald" else "rose"
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                RemoteSelfieThumb(
+                                    label = "Masuk · ${Formatters.shortDateTime(row.clockInAt).takeLast(5)}",
+                                    photoPath = row.clockInPhoto,
+                                    baseUrl = baseUrl,
+                                    modifier = Modifier.weight(1f),
+                                    onTap = { url -> previewPhoto = "Masuk - ${row.user?.name ?: "Staff"}" to url }
+                                )
+                                RemoteSelfieThumb(
+                                    label = "Pulang · ${if (row.clockOutAt != null) Formatters.shortDateTime(row.clockOutAt).takeLast(5) else "--:--"}",
+                                    photoPath = row.clockOutPhoto,
+                                    baseUrl = baseUrl,
+                                    modifier = Modifier.weight(1f),
+                                    onTap = { url -> previewPhoto = "Pulang - ${row.user?.name ?: "Staff"}" to url }
+                                )
+                            }
+                            if ((row.totalHours ?: 0.0) > 0) {
+                                Spacer(Modifier.height(8.dp))
+                                RoxyStatusBadge("Durasi: ${row.totalHours} Jam", "teal")
+                            }
+                        }
                     }
                 }
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
+    }
+
+    // Zoom dialog untuk foto selfie absensi
+    previewPhoto?.let { (label, url) ->
+        var bmp by remember(url) { mutableStateOf<Bitmap?>(null) }
+        var failed by remember(url) { mutableStateOf(false) }
+        LaunchedEffect(url) {
+            bmp = loadRemoteBitmap(url)
+            if (bmp == null) failed = true
+        }
+        RoxyCenteredDialog(title = label, onDismiss = { previewPhoto = null }) {
+            when {
+                bmp != null -> Image(
+                    bitmap = bmp!!.asImageBitmap(),
+                    contentDescription = label,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().height(360.dp).clip(RoundedCornerShape(14.dp))
+                )
+                failed -> Text("Foto tidak dapat dimuat.", style = MaterialTheme.typography.bodyMedium)
+                else -> RoxyLoadingBox()
+            }
+        }
     }
 
     capturedBitmap?.let { bmp ->
@@ -226,4 +382,68 @@ fun AttendanceScreen(repo: RoxyRepository) {
             }
         }
     }
+}
+
+@Composable
+private fun RemoteSelfieThumb(
+    label: String,
+    photoPath: String?,
+    baseUrl: String,
+    modifier: Modifier = Modifier,
+    onTap: (String) -> Unit
+) {
+    val fullUrl = remember(photoPath, baseUrl) {
+        if (photoPath.isNullOrBlank()) null
+        else if (photoPath.startsWith("http")) photoPath
+        else "${baseUrl.trimEnd('/')}/storage/${photoPath.trimStart('/')}"
+    }
+    var bitmap by remember(fullUrl) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(fullUrl) {
+        if (fullUrl != null) {
+            bitmap = loadRemoteBitmap(fullUrl)
+        }
+    }
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(92.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(RoxyColors.SurfaceMuted)
+                .then(if (fullUrl != null) Modifier.clickable { onTap(fullUrl) } else Modifier),
+            contentAlignment = Alignment.Center
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap!!.asImageBitmap(),
+                    contentDescription = label,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    if (fullUrl != null) Icons.Rounded.Image else Icons.Rounded.NoPhotography,
+                    contentDescription = null,
+                    tint = RoxyColors.TextSubtle
+                )
+            }
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold))
+    }
+}
+
+private suspend fun loadRemoteBitmap(url: String): Bitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 10000
+            doInput = true
+            connect()
+        }
+        val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
+        conn.disconnect()
+        bmp
+    }.getOrNull()
 }

@@ -10,6 +10,8 @@ data class AttendanceDto(
     @SerializedName("clock_in_at") val clockInAt: String? = null,
     @SerializedName("clock_out_at") val clockOutAt: String? = null,
     @SerializedName("clock_in_on_time") val clockInOnTime: Boolean? = null,
+    @SerializedName("clock_in_photo") val clockInPhoto: String? = null,
+    @SerializedName("clock_out_photo") val clockOutPhoto: String? = null,
     @SerializedName("clock_in_distance") val clockInDistance: Int? = null,
     @SerializedName("clock_out_distance") val clockOutDistance: Int? = null,
     @SerializedName("late_minutes") val lateMinutes: Int = 0,

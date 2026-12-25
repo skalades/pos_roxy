@@ -38,8 +38,8 @@ class AttendanceController extends ApiController
             ->where('date', $today->toDateString())
             ->first();
 
-        $isManager = in_array($user->role, ['manager', 'super_admin']);
-        $isSuperAdmin = $user->role === 'super_admin' || $user->can_access_all_branches;
+        $isManager = in_array($user->role, ['manager', 'admin', 'super_admin']);
+        $isSuperAdmin = in_array($user->role, ['super_admin', 'admin']) || $user->can_access_all_branches;
         $allAttendances = [];
         $branches = [];
 
