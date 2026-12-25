@@ -4,6 +4,7 @@ import id.biz.skalades.roxy.data.model.*
 import retrofit2.Response
 import retrofit2.http.*
 
+@JvmSuppressWildcards
 interface RoxyApiService {
     // ── Auth & Profile ──────────────────────────────────────────
     @POST("api/v1/auth/login")

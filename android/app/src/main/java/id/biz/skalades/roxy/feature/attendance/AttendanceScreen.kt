@@ -1,9 +1,11 @@
 package id.biz.skalades.roxy.feature.attendance
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -32,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import id.biz.skalades.roxy.core.design.*
 import id.biz.skalades.roxy.core.hardware.ImageEncoder
+import id.biz.skalades.roxy.core.hardware.LocationCheckResult
 import id.biz.skalades.roxy.core.hardware.LocationHelper
 import id.biz.skalades.roxy.core.network.ApiResult
 import id.biz.skalades.roxy.core.util.Formatters
@@ -45,6 +48,7 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun AttendanceScreen(repo: RoxyRepository) {
@@ -53,6 +57,8 @@ fun AttendanceScreen(repo: RoxyRepository) {
 
     var loading by remember { mutableStateOf(true) }
     var submitting by remember { mutableStateOf(false) }
+    var checkingLocation by remember { mutableStateOf(false) }
+    var locCheck by remember { mutableStateOf<LocationCheckResult?>(null) }
     var data by remember { mutableStateOf<AttendanceIndexResponseDto?>(null) }
     var selectedDate by remember { mutableStateOf(Formatters.todayIso()) }
     var selectedBranchId by remember { mutableStateOf<Long?>(null) }
@@ -60,9 +66,18 @@ fun AttendanceScreen(repo: RoxyRepository) {
     var isError by remember { mutableStateOf(false) }
     var pendingMode by remember { mutableStateOf("in") } // in | out
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var lat by remember { mutableStateOf<Double?>(null) }
-    var lng by remember { mutableStateOf<Double?>(null) }
     var previewPhoto by remember { mutableStateOf<Pair<String, String>?>(null) } // label, url
+
+    fun refreshLocation() {
+        val locGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!locGranted) return
+        checkingLocation = true
+        scope.launch {
+            locCheck = LocationHelper.getFreshLocation(context)
+            checkingLocation = false
+        }
+    }
 
     fun load(date: String = selectedDate, branchId: Long? = selectedBranchId) {
         selectedDate = date
@@ -74,6 +89,7 @@ fun AttendanceScreen(repo: RoxyRepository) {
                 is ApiResult.Error -> { isError = true; message = res.message }
             }
             loading = false
+            refreshLocation()
         }
     }
 
@@ -85,33 +101,53 @@ fun AttendanceScreen(repo: RoxyRepository) {
         load(date = sdf.format(cal.time))
     }
 
+    val branch = data?.branch
+    val geofenceRadius = (branch?.geofenceRadius ?: 100).coerceAtLeast(1)
+    val strictPolicy = branch?.strictAttendancePolicy ?: true
+    val branchLat = branch?.latitude
+    val branchLng = branch?.longitude
+    val currentLoc = locCheck?.location
+    val distanceMeters: Int? = if (currentLoc != null && branchLat != null && branchLng != null) {
+        LocationHelper.calculateDistanceMeters(
+            currentLoc.latitude, currentLoc.longitude,
+            branchLat, branchLng
+        ).roundToInt()
+    } else null
+    val isOutOfRange = distanceMeters != null && distanceMeters > geofenceRadius
+    val isMocked = locCheck?.isMocked == true
+    val canSubmitByGeofence = currentLoc != null && !isMocked && (!strictPolicy || (distanceMeters != null && !isOutOfRange))
+
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
         if (bmp != null) {
             capturedBitmap = bmp
-            val loc = LocationHelper.getLastKnownLocation(context)
-            lat = loc?.latitude ?: data?.branch?.latitude ?: 0.0
-            lng = loc?.longitude ?: data?.branch?.longitude ?: 0.0
+            refreshLocation()
         }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { perms ->
         val camOk = perms[Manifest.permission.CAMERA] == true ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        if (camOk) {
-            cameraLauncher.launch(null)
-        } else {
+        val locOk = perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (locOk) refreshLocation()
+        if (!camOk) {
             isError = true
             message = "Izin kamera diperlukan untuk Absen Selfie."
+        } else if (!locOk) {
+            isError = true
+            message = "Izin lokasi GPS wajib diberikan untuk validasi geofencing."
+        } else {
+            cameraLauncher.launch(null)
         }
     }
 
     fun startSelfie(mode: String) {
         pendingMode = mode
         val camGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        val locGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (camGranted && locGranted) {
-            cameraLauncher.launch(null)
-        } else {
+        val locGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!camGranted || !locGranted) {
             permissionLauncher.launch(
                 arrayOf(
                     Manifest.permission.CAMERA,
@@ -119,7 +155,25 @@ fun AttendanceScreen(repo: RoxyRepository) {
                     Manifest.permission.ACCESS_COARSE_LOCATION
                 )
             )
+            return
         }
+        if (isMocked) {
+            isError = true
+            message = "Fake GPS / Mock Location terdeteksi. Matikan terlebih dahulu."
+            return
+        }
+        if (currentLoc == null) {
+            isError = true
+            message = locCheck?.error ?: "Lokasi GPS belum ditemukan. Tap 'Cek Lokasi' terlebih dahulu."
+            refreshLocation()
+            return
+        }
+        if (strictPolicy && isOutOfRange) {
+            isError = true
+            message = "Anda berada di luar jangkauan cabang (${distanceMeters}m). Maksimal ${geofenceRadius}m."
+            return
+        }
+        cameraLauncher.launch(null)
     }
 
     LaunchedEffect(Unit) { load() }
@@ -134,7 +188,7 @@ fun AttendanceScreen(repo: RoxyRepository) {
         item {
             RoxyPageHeader(
                 title = "Absen Selfie",
-                subtitle = if (data?.isAdmin == true) "Presensi & Monitoring Kehadiran Staff" else (data?.branch?.name ?: "GPS & Foto Selfie"),
+                subtitle = if (data?.isAdmin == true) "Presensi & Monitoring Kehadiran Staff" else (branch?.name ?: "GPS & Foto Selfie"),
                 trailing = { IconButton(onClick = { load() }) { Icon(Icons.Rounded.Refresh, null, tint = RoxyColors.Primary) } }
             )
         }
@@ -142,6 +196,85 @@ fun AttendanceScreen(repo: RoxyRepository) {
         if (loading && data == null) {
             item { RoxyLoadingBox() }
         } else {
+            // Card Status Geofencing & GPS Real-time
+            item {
+                val (statusText, statusColor) = when {
+                    checkingLocation -> "Mencari GPS..." to "blue"
+                    isMocked -> "Fake GPS Terdeteksi" to "rose"
+                    locCheck?.gpsDisabled == true -> "GPS Nonaktif" to "rose"
+                    currentLoc == null -> "Lokasi Belum Terkunci" to "amber"
+                    branchLat == null || branchLng == null -> "Koordinat Cabang Belum Diatur" to "amber"
+                    isOutOfRange -> "Di Luar Jangkauan (${distanceMeters}m)" to "rose"
+                    else -> "Dalam Jangkauan (${distanceMeters}m)" to "emerald"
+                }
+
+                RoxyCard(
+                    borderColor = when (statusColor) {
+                        "emerald" -> RoxyColors.SuccessBorder
+                        "rose" -> RoxyColors.DangerBorder
+                        else -> RoxyColors.Border
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(
+                                Icons.Rounded.MyLocation,
+                                contentDescription = null,
+                                tint = when (statusColor) {
+                                    "emerald" -> RoxyColors.SuccessText
+                                    "rose" -> RoxyColors.DangerText
+                                    else -> RoxyColors.Primary
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text("Validasi Lokasi Cabang", style = MaterialTheme.typography.titleMedium)
+                        }
+                        RoxyStatusBadge(statusText, statusColor)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Radius izin: ${geofenceRadius}m · Kebijakan: ${if (strictPolicy) "Ketat (Wajib di lokasi)" else "Fleksibel"}",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (locCheck?.error != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(locCheck!!.error!!, style = MaterialTheme.typography.bodyMedium, color = RoxyColors.DangerText)
+                    } else if (currentLoc != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "GPS: ${"%.5f".format(currentLoc.latitude)}, ${"%.5f".format(currentLoc.longitude)} (±${currentLoc.accuracy.roundToInt()}m)",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RoxySecondaryButton(
+                            text = if (checkingLocation) "Mencari..." else "Cek Lokasi",
+                            icon = Icons.Rounded.GpsFixed,
+                            enabled = !checkingLocation,
+                            modifier = Modifier.weight(1f),
+                            onClick = { refreshLocation() }
+                        )
+                        if (locCheck?.gpsDisabled == true) {
+                            RoxyPrimaryButton(
+                                text = "Aktifkan GPS",
+                                icon = Icons.Rounded.Settings,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
             val today = data?.attendance
             item {
                 RoxyCard {
@@ -164,7 +297,7 @@ fun AttendanceScreen(repo: RoxyRepository) {
                         RoxyPrimaryButton(
                             text = "Absen Masuk",
                             icon = Icons.Rounded.CameraAlt,
-                            enabled = today?.clockInAt == null,
+                            enabled = today?.clockInAt == null && canSubmitByGeofence,
                             modifier = Modifier.weight(1f),
                             onClick = { startSelfie("in") }
                         )
@@ -172,7 +305,7 @@ fun AttendanceScreen(repo: RoxyRepository) {
                             text = "Absen Pulang",
                             icon = Icons.AutoMirrored.Rounded.Logout,
                             containerColor = RoxyColors.Ink,
-                            enabled = today?.clockInAt != null && today.clockOutAt == null,
+                            enabled = today?.clockInAt != null && today.clockOutAt == null && canSubmitByGeofence,
                             modifier = Modifier.weight(1f),
                             onClick = { startSelfie("out") }
                         )
@@ -343,7 +476,22 @@ fun AttendanceScreen(repo: RoxyRepository) {
                     .clip(RoundedCornerShape(14.dp))
             )
             Spacer(Modifier.height(10.dp))
-            RoxyKeyValueRow("Koordinat", "${"%.5f".format(lat ?: 0.0)}, ${"%.5f".format(lng ?: 0.0)}")
+            if (currentLoc != null) {
+                RoxyKeyValueRow("Koordinat", "${"%.5f".format(currentLoc.latitude)}, ${"%.5f".format(currentLoc.longitude)}")
+                distanceMeters?.let {
+                    RoxyKeyValueRow(
+                        "Jarak ke Cabang",
+                        "${it}m / maks ${geofenceRadius}m",
+                        if (isOutOfRange) RoxyColors.DangerText else RoxyColors.SuccessText,
+                        bold = true
+                    )
+                }
+            } else {
+                Text("Menunggu sinyal GPS yang valid...", color = RoxyColors.DangerText, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (isMocked) {
+                Text("Fake GPS terdeteksi! Pengiriman diblokir.", color = RoxyColors.DangerText, style = MaterialTheme.typography.bodyMedium)
+            }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RoxySecondaryButton("Ulang", modifier = Modifier.weight(1f), onClick = {
@@ -353,15 +501,21 @@ fun AttendanceScreen(repo: RoxyRepository) {
                 RoxyPrimaryButton(
                     text = "Kirim Absen",
                     loading = submitting,
+                    enabled = canSubmitByGeofence,
                     modifier = Modifier.weight(1f),
                     onClick = {
+                        val loc = currentLoc ?: run {
+                            isError = true
+                            message = "Lokasi GPS tidak valid."
+                            return@RoxyPrimaryButton
+                        }
                         submitting = true
                         scope.launch {
                             val dataUrl = ImageEncoder.bitmapToDataUrl(bmp)
                             val res = if (pendingMode == "in") {
-                                repo.clockIn(dataUrl, lat ?: 0.0, lng ?: 0.0)
+                                repo.clockIn(dataUrl, loc.latitude, loc.longitude)
                             } else {
-                                repo.clockOut(dataUrl, lat ?: 0.0, lng ?: 0.0)
+                                repo.clockOut(dataUrl, loc.latitude, loc.longitude)
                             }
                             when (res) {
                                 is ApiResult.Success -> {
