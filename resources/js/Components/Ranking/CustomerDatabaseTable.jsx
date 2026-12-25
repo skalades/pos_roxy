@@ -78,6 +78,11 @@ export default function CustomerDatabaseTable({
                                                         {customer.branch.name}
                                                     </p>
                                                 )}
+                                                {customer.creator?.name && (
+                                                    <p className="text-[11px] font-medium text-slate-500 mt-0.5 truncate">
+                                                        Diinput: {customer.creator.name}
+                                                    </p>
+                                                )}
                                             </div>
                                         </div>
                                         <span
@@ -168,6 +173,11 @@ export default function CustomerDatabaseTable({
                                                         {showBranch && customer.branch?.name && (
                                                             <p className="text-[11px] font-bold text-slate-500 mt-0.5">
                                                                 {customer.branch.name}
+                                                            </p>
+                                                        )}
+                                                        {customer.creator?.name && (
+                                                            <p className="text-[11px] font-medium text-slate-500 mt-0.5">
+                                                                Diinput: {customer.creator.name}
                                                             </p>
                                                         )}
                                                     </div>

@@ -134,7 +134,7 @@ class RankingController extends Controller
         $search = $request->input('search');
 
         $allCustomers = Customer::query()
-            ->with('branch:id,name')
+            ->with(['branch:id,name', 'creator:id,name'])
             ->leftJoinSub($customerStatsSub, 'trx_stats', 'customers.id', '=', 'trx_stats.customer_id')
             ->select(
                 'customers.*',

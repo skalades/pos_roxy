@@ -18,6 +18,7 @@ class CustomerController extends Controller
 
         $customer = Customer::create([
             'branch_id' => $request->user()->branch_id,
+            'created_by' => $request->user()->id,
             'name' => $validated['name'],
             'phone' => $validated['phone'] ?? null,
             'email' => $validated['email'] ?? null,
