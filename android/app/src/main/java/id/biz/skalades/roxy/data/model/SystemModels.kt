@@ -32,9 +32,11 @@ data class FeatureAccessResponseDto(
 )
 
 data class CleanupModuleDto(
-    val key: String = "",
+    @SerializedName(value = "id", alternate = ["key"]) val id: String = "",
     val name: String = "",
-    val description: String = ""
+    val description: String = "",
+    val category: String? = null,
+    val impact: String? = null
 )
 
 data class CleanupLogDto(

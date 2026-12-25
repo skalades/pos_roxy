@@ -3,7 +3,10 @@ package id.biz.skalades.roxy.feature.catalog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,6 +17,8 @@ import id.biz.skalades.roxy.core.design.*
 import id.biz.skalades.roxy.core.network.ApiResult
 import id.biz.skalades.roxy.data.model.CategoryDto
 import id.biz.skalades.roxy.data.repository.RoxyRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -28,10 +33,13 @@ fun CategoriesScreen(repo: RoxyRepository) {
     var editing by remember { mutableStateOf<CategoryDto?>(null) }
     var showForm by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<CategoryDto?>(null) }
+    var loadJob by remember { mutableStateOf<Job?>(null) }
 
-    fun load() {
-        loading = true
-        scope.launch {
+    fun load(debounced: Boolean = false) {
+        loadJob?.cancel()
+        loadJob = scope.launch {
+            if (debounced) delay(280)
+            loading = true
             when (val res = repo.categories(search.ifBlank { null }, typeFilter.ifBlank { null })) {
                 is ApiResult.Success -> list = res.data.categories
                 is ApiResult.Error -> { isError = true; message = res.message }
@@ -57,7 +65,7 @@ fun CategoriesScreen(repo: RoxyRepository) {
             )
         }
         if (message != null) item { RoxyBanner(message!!, isError, onDismiss = { message = null }) }
-        item { RoxySearchField(search, { search = it; load() }, "Cari kategori...") }
+        item { RoxySearchField(search, { search = it; load(debounced = true) }, "Cari kategori...", onSearch = { load() }) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("" to "Semua", "service" to "Layanan", "product" to "Produk").forEach { (k, label) ->
@@ -68,7 +76,7 @@ fun CategoriesScreen(repo: RoxyRepository) {
         if (loading && list.isEmpty()) {
             item { RoxyLoadingBox() }
         } else if (list.isEmpty()) {
-            item { RoxyEmptyState(Icons.Rounded.Label, "Belum ada kategori") }
+            item { RoxyEmptyState(Icons.AutoMirrored.Rounded.Label, "Belum ada kategori") }
         } else {
             items(list, key = { it.id }) { cat ->
                 RoxyCard {
@@ -95,33 +103,38 @@ fun CategoriesScreen(repo: RoxyRepository) {
         var desc by remember(editing) { mutableStateOf(editing?.description ?: "") }
         var active by remember(editing) { mutableStateOf(editing?.isActive ?: true) }
         var saving by remember { mutableStateOf(false) }
+        var modalError by remember(editing) { mutableStateOf<String?>(null) }
 
         RoxyCenteredDialog(if (editing == null) "Tambah Kategori" else "Edit Kategori", { showForm = false }) {
-            RoxyTextField(name, { name = it }, "Nama Kategori")
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(type == "service", { type = "service" }, { Text("Layanan") })
-                FilterChip(type == "product", { type = "product" }, { Text("Produk") })
-            }
-            Spacer(Modifier.height(10.dp))
-            RoxyTextField(desc, { desc = it }, "Deskripsi (opsional)", singleLine = false)
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Aktif", Modifier.weight(1f))
-                Switch(active, { active = it })
-            }
-            Spacer(Modifier.height(14.dp))
-            RoxyPrimaryButton("Simpan", loading = saving, enabled = name.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
-                saving = true
-                scope.launch {
-                    val body = mapOf("name" to name.trim(), "type" to type, "description" to desc.ifBlank { null }, "is_active" to active)
-                    when (val res = repo.saveCategory(editing?.id, body)) {
-                        is ApiResult.Success -> { isError = false; message = res.message; showForm = false; load() }
-                        is ApiResult.Error -> { isError = true; message = res.message }
-                    }
-                    saving = false
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (modalError != null) RoxyBanner(modalError!!, isError = true, onDismiss = { modalError = null })
+                RoxyTextField(name, { name = it }, "Nama Kategori")
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(type == "service", { type = "service" }, { Text("Layanan") })
+                    FilterChip(type == "product", { type = "product" }, { Text("Produk") })
                 }
-            })
+                Spacer(Modifier.height(10.dp))
+                RoxyTextField(desc, { desc = it }, "Deskripsi (opsional)", singleLine = false)
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Aktif", Modifier.weight(1f))
+                    Switch(active, { active = it })
+                }
+                Spacer(Modifier.height(14.dp))
+                RoxyPrimaryButton("Simpan", loading = saving, enabled = name.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
+                    modalError = null
+                    saving = true
+                    scope.launch {
+                        val body = mapOf("name" to name.trim(), "type" to type, "description" to desc.ifBlank { null }, "is_active" to active)
+                        when (val res = repo.saveCategory(editing?.id, body)) {
+                            is ApiResult.Success -> { isError = false; message = res.message; showForm = false; load() }
+                            is ApiResult.Error -> { modalError = res.message }
+                        }
+                        saving = false
+                    }
+                })
+            }
         }
     }
 

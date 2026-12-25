@@ -18,6 +18,8 @@ import id.biz.skalades.roxy.core.network.ApiResult
 import id.biz.skalades.roxy.core.util.Formatters
 import id.biz.skalades.roxy.data.model.RankingResponseDto
 import id.biz.skalades.roxy.data.repository.RoxyRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -29,11 +31,14 @@ fun RankingScreen(repo: RoxyRepository) {
     var loading by remember { mutableStateOf(true) }
     var data by remember { mutableStateOf<RankingResponseDto?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var loadJob by remember { mutableStateOf<Job?>(null) }
 
-    fun load(p: Int = page) {
+    fun load(p: Int = page, debounced: Boolean = false) {
         page = p
-        loading = true
-        scope.launch {
+        loadJob?.cancel()
+        loadJob = scope.launch {
+            if (debounced) delay(280)
+            loading = true
             when (val res = repo.ranking(search = search.ifBlank { null }, page = p)) {
                 is ApiResult.Success -> data = res.data
                 is ApiResult.Error -> errorMsg = res.message
@@ -59,7 +64,7 @@ fun RankingScreen(repo: RoxyRepository) {
         }
         if (errorMsg != null) item { RoxyBanner(errorMsg!!, true, onDismiss = { errorMsg = null }) }
         if (tab == "all") {
-            item { RoxySearchField(search, { search = it; load(1) }, "Cari nama / HP pelanggan...") }
+            item { RoxySearchField(search, { search = it; load(1, debounced = true) }, "Cari nama / HP pelanggan...", onSearch = { load(1) }) }
         }
         if (loading && data == null) item { RoxyLoadingBox() }
         else {

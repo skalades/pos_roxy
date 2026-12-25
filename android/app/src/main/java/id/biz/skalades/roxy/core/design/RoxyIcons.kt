@@ -1,6 +1,8 @@
 package id.biz.skalades.roxy.core.design
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Label
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -13,7 +15,7 @@ object RoxyIcons {
         "Camera" -> Icons.Rounded.CameraAlt
         "Scissors" -> Icons.Rounded.ContentCut
         "Package" -> Icons.Rounded.Inventory2
-        "Tag" -> Icons.Rounded.Label
+        "Tag" -> Icons.AutoMirrored.Rounded.Label
         "Users" -> Icons.Rounded.Group
         "MapPin" -> Icons.Rounded.LocationOn
         "BarChart3" -> Icons.Rounded.BarChart
@@ -24,7 +26,7 @@ object RoxyIcons {
         "Trash2" -> Icons.Rounded.DeleteSweep
         "Database" -> Icons.Rounded.Storage
         "User" -> Icons.Rounded.Person
-        "TrendingUp" -> Icons.Rounded.TrendingUp
+        "TrendingUp" -> Icons.AutoMirrored.Rounded.TrendingUp
         "Calculator" -> Icons.Rounded.Calculate
         "CheckCircle" -> Icons.Rounded.CheckCircle
         "Home" -> Icons.Rounded.Home

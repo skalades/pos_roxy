@@ -3,6 +3,8 @@ package id.biz.skalades.roxy.feature.payroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -33,9 +35,16 @@ fun PayrollScreen(repo: RoxyRepository) {
     var isError by remember { mutableStateOf(false) }
 
     fun load() {
+        if (!Formatters.isValidYearMonth(period.trim())) {
+            isError = true
+            message = "Format periode harus YYYY-MM (contoh: 2026-12)."
+            return
+        }
+        val cleanPeriod = period.trim()
+        period = cleanPeriod
         loading = true
         scope.launch {
-            when (val res = repo.payroll(period = period)) {
+            when (val res = repo.payroll(period = cleanPeriod)) {
                 is ApiResult.Success -> data = res.data
                 is ApiResult.Error -> { isError = true; message = res.message }
             }
@@ -59,8 +68,15 @@ fun PayrollScreen(repo: RoxyRepository) {
                 subtitle = "Periode $period",
                 trailing = {
                     IconButton(onClick = {
-                        val url = repo.payrollPdfUrl("${period}-01", "${period}-28", null)
-                        FileDownloader.download(context, url, "Payroll_${period}.pdf", repo.sessionStore.token)
+                        if (!Formatters.isValidYearMonth(period.trim())) {
+                            isError = true
+                            message = "Format periode harus YYYY-MM."
+                            return@IconButton
+                        }
+                        val startDate = Formatters.startOfMonthIso(period.trim())
+                        val endDate = Formatters.endOfMonthIso(period.trim())
+                        val url = repo.payrollPdfUrl(startDate, endDate, null)
+                        FileDownloader.download(context, url, "Payroll_${period.trim()}.pdf", repo.sessionStore.token)
                     }) { Icon(Icons.Rounded.Download, "Download PDF", tint = RoxyColors.Primary) }
                 }
             )
@@ -68,7 +84,7 @@ fun PayrollScreen(repo: RoxyRepository) {
         if (message != null) item { RoxyBanner(message!!, isError, onDismiss = { message = null }) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoxyTextField(period, { period = it }, "Periode (YYYY-MM)", Modifier.weight(1f))
+                RoxyTextField(period, { period = it }, "Periode (YYYY-MM)", Modifier.weight(1f), placeholder = "2026-12")
                 RoxyPrimaryButton("Muat", onClick = { load() })
             }
         }
@@ -80,8 +96,15 @@ fun PayrollScreen(repo: RoxyRepository) {
         else {
             items(rows, key = { it.userId }) { row ->
                 RoxyCard(onClick = {
+                    if (!Formatters.isValidYearMonth(period.trim())) {
+                        isError = true
+                        message = "Format periode harus YYYY-MM."
+                        return@RoxyCard
+                    }
+                    val startDate = Formatters.startOfMonthIso(period.trim())
+                    val endDate = Formatters.endOfMonthIso(period.trim())
                     scope.launch {
-                        when (val res = repo.payrollDetail(row.userId, "${period}-01", "${period}-31")) {
+                        when (val res = repo.payrollDetail(row.userId, startDate, endDate)) {
                             is ApiResult.Success -> detail = res.data
                             is ApiResult.Error -> { isError = true; message = res.message }
                         }
@@ -109,22 +132,31 @@ fun PayrollScreen(repo: RoxyRepository) {
 
     detail?.let { d ->
         val p = d.payroll
+        var saving by remember(p?.userId) { mutableStateOf(false) }
+        var modalError by remember(p?.userId) { mutableStateOf<String?>(null) }
+
         RoxyCenteredDialog("Slip Gaji · ${p?.name ?: "-"}", { detail = null }) {
-            RoxyKeyValueRow("Gaji Pokok", Formatters.rupiah(p?.baseSalary))
-            RoxyKeyValueRow("Total Komisi", Formatters.rupiah(p?.totalCommission?.takeIf { it > 0 } ?: p?.commissionAmount), RoxyColors.SuccessText)
-            RoxyKeyValueRow("Potongan (${p?.lateCount ?: 0} telat / ${p?.absentCount ?: 0} alpha)", "-${Formatters.rupiah(p?.totalDeduction)}", RoxyColors.DangerText)
-            HorizontalDivider(color = RoxyColors.Border, modifier = Modifier.padding(vertical = 8.dp))
-            RoxyKeyValueRow("Gaji Bersih", Formatters.rupiah(p?.netSalary), RoxyColors.Primary, bold = true)
-            Spacer(Modifier.height(14.dp))
-            RoxyPrimaryButton("Proses / Simpan Payroll", icon = Icons.Rounded.CheckCircle, modifier = Modifier.fillMaxWidth(), onClick = {
-                val uid = p?.userId ?: return@RoxyPrimaryButton
-                scope.launch {
-                    when (val res = repo.generatePayroll(uid, period)) {
-                        is ApiResult.Success -> { isError = false; message = res.message; detail = null; load() }
-                        is ApiResult.Error -> { isError = true; message = res.message }
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (modalError != null) RoxyBanner(modalError!!, isError = true, onDismiss = { modalError = null })
+                RoxyKeyValueRow("Gaji Pokok", Formatters.rupiah(p?.baseSalary))
+                RoxyKeyValueRow("Total Komisi", Formatters.rupiah(p?.totalCommission?.takeIf { it > 0 } ?: p?.commissionAmount), RoxyColors.SuccessText)
+                RoxyKeyValueRow("Potongan (${p?.lateCount ?: 0} telat / ${p?.absentCount ?: 0} alpha)", "-${Formatters.rupiah(p?.totalDeduction)}", RoxyColors.DangerText)
+                HorizontalDivider(color = RoxyColors.Border, modifier = Modifier.padding(vertical = 8.dp))
+                RoxyKeyValueRow("Gaji Bersih", Formatters.rupiah(p?.netSalary), RoxyColors.Primary, bold = true)
+                Spacer(Modifier.height(14.dp))
+                RoxyPrimaryButton("Proses / Simpan Payroll", icon = Icons.Rounded.CheckCircle, loading = saving, modifier = Modifier.fillMaxWidth(), onClick = {
+                    val uid = p?.userId ?: return@RoxyPrimaryButton
+                    modalError = null
+                    saving = true
+                    scope.launch {
+                        when (val res = repo.generatePayroll(uid, period.trim())) {
+                            is ApiResult.Success -> { isError = false; message = res.message; detail = null; load() }
+                            is ApiResult.Error -> { modalError = res.message }
+                        }
+                        saving = false
                     }
-                }
-            })
+                })
+            }
         }
     }
 }

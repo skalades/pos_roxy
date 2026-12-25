@@ -3,6 +3,8 @@ package id.biz.skalades.roxy.feature.expenses
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -110,29 +112,34 @@ fun ExpensesScreen(repo: RoxyRepository) {
         var reason by remember { mutableStateOf("") }
         var notes by remember { mutableStateOf("") }
         var saving by remember { mutableStateOf(false) }
+        var modalError by remember { mutableStateOf<String?>(null) }
         RoxyCenteredDialog(title = "Catat Pengeluaran", onDismiss = { showAdd = false }) {
-            RoxyCurrencyField(amount, { amount = it }, "Nominal")
-            Spacer(Modifier.height(10.dp))
-            RoxyTextField(reason, { reason = it }, "Keperluan / Alasan")
-            Spacer(Modifier.height(10.dp))
-            RoxyTextField(notes, { notes = it }, "Catatan (opsional)", singleLine = false)
-            Spacer(Modifier.height(14.dp))
-            RoxyPrimaryButton(
-                text = "Simpan",
-                loading = saving,
-                enabled = amount.isNotBlank() && reason.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    saving = true
-                    scope.launch {
-                        when (val res = repo.storeExpense(amount.toDoubleOrNull() ?: 0.0, reason.trim(), notes.ifBlank { null })) {
-                            is ApiResult.Success -> { isError = false; message = res.message; showAdd = false; load() }
-                            is ApiResult.Error -> { isError = true; message = res.message }
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (modalError != null) RoxyBanner(modalError!!, isError = true, onDismiss = { modalError = null })
+                RoxyCurrencyField(amount, { amount = it }, "Nominal")
+                Spacer(Modifier.height(10.dp))
+                RoxyTextField(reason, { reason = it }, "Keperluan / Alasan")
+                Spacer(Modifier.height(10.dp))
+                RoxyTextField(notes, { notes = it }, "Catatan (opsional)", singleLine = false)
+                Spacer(Modifier.height(14.dp))
+                RoxyPrimaryButton(
+                    text = "Simpan",
+                    loading = saving,
+                    enabled = (amount.toDoubleOrNull() ?: 0.0) > 0 && reason.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        modalError = null
+                        saving = true
+                        scope.launch {
+                            when (val res = repo.storeExpense(amount.toDoubleOrNull() ?: 0.0, reason.trim(), notes.ifBlank { null })) {
+                                is ApiResult.Success -> { isError = false; message = res.message; showAdd = false; load() }
+                                is ApiResult.Error -> { modalError = res.message }
+                            }
+                            saving = false
                         }
-                        saving = false
                     }
-                }
-            )
+                )
+            }
         }
     }
 

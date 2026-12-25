@@ -21,11 +21,15 @@ class AttendanceService extends BaseService
             throw new Exception('Cabang tidak ditemukan untuk user ini.');
         }
 
+        if ($branch->latitude === null || $branch->longitude === null) {
+            throw new Exception('Koordinat GPS cabang belum diatur. Hubungi admin.');
+        }
+
         $distance = $this->calculateDistance(
-            $data['latitude'],
-            $data['longitude'],
-            $branch->latitude,
-            $branch->longitude
+            (float) $data['latitude'],
+            (float) $data['longitude'],
+            (float) $branch->latitude,
+            (float) $branch->longitude
         );
 
         $geofenceRadius = $branch->geofence_radius ?? 100;
@@ -88,11 +92,15 @@ class AttendanceService extends BaseService
         }
 
         $branch = $user->branch;
+        if (!$branch || $branch->latitude === null || $branch->longitude === null) {
+            throw new Exception('Koordinat GPS cabang belum diatur. Hubungi admin.');
+        }
+
         $distance = $this->calculateDistance(
-            $data['latitude'],
-            $data['longitude'],
-            $branch->latitude,
-            $branch->longitude
+            (float) $data['latitude'],
+            (float) $data['longitude'],
+            (float) $branch->latitude,
+            (float) $branch->longitude
         );
 
         $geofenceRadius = $branch->geofence_radius ?? 100;

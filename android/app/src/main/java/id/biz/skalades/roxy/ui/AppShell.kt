@@ -1,5 +1,6 @@
 package id.biz.skalades.roxy.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -67,6 +68,26 @@ fun RoxyAppRoot(repo: RoxyRepository) {
     var navigation by remember { mutableStateOf(repo.sessionStore.getNavigation()) }
     var activeRoute by remember { mutableStateOf("dashboard") }
     var showMenuDialog by remember { mutableStateOf(false) }
+
+    // Global 401 session expiry listener
+    LaunchedEffect(Unit) {
+        repo.sessionExpired.collect {
+            repo.sessionStore.clearSession()
+            currentUser = null
+            navigation = emptyList()
+            activeRoute = "dashboard"
+            showMenuDialog = false
+        }
+    }
+
+    // Handle Android system Back button gracefully
+    BackHandler(enabled = !showSplash && currentUser != null && (showMenuDialog || activeRoute != "dashboard")) {
+        if (showMenuDialog) {
+            showMenuDialog = false
+        } else {
+            activeRoute = "dashboard"
+        }
+    }
 
     // Validate stored session in parallel with splash animation
     LaunchedEffect(Unit) {

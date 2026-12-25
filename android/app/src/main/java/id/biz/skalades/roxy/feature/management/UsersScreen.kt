@@ -21,6 +21,8 @@ import id.biz.skalades.roxy.core.util.Formatters
 import id.biz.skalades.roxy.data.model.UserDto
 import id.biz.skalades.roxy.data.model.UsersResponseDto
 import id.biz.skalades.roxy.data.repository.RoxyRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -36,11 +38,14 @@ fun UsersScreen(repo: RoxyRepository) {
     var editing by remember { mutableStateOf<UserDto?>(null) }
     var showForm by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<UserDto?>(null) }
+    var loadJob by remember { mutableStateOf<Job?>(null) }
 
-    fun load(p: Int = page) {
+    fun load(p: Int = page, debounced: Boolean = false) {
         page = p
-        loading = true
-        scope.launch {
+        loadJob?.cancel()
+        loadJob = scope.launch {
+            if (debounced) delay(280)
+            loading = true
             when (val res = repo.users(search.ifBlank { null }, roleFilter.ifBlank { null }, p)) {
                 is ApiResult.Success -> data = res.data
                 is ApiResult.Error -> { isError = true; message = res.message }
@@ -64,7 +69,7 @@ fun UsersScreen(repo: RoxyRepository) {
             )
         }
         if (message != null) item { RoxyBanner(message!!, isError, onDismiss = { message = null }) }
-        item { RoxySearchField(search, { search = it; load(1) }, "Cari nama / email / HP...") }
+        item { RoxySearchField(search, { search = it; load(1, debounced = true) }, "Cari nama / email / HP...", onSearch = { load(1) }) }
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(roleFilter.isEmpty(), { roleFilter = ""; load(1) }, { Text("Semua") })
@@ -112,15 +117,25 @@ fun UsersScreen(repo: RoxyRepository) {
         var salary by remember(editing) { mutableStateOf((editing?.monthlySalary ?: 0.0).toLong().toString()) }
         var active by remember(editing) { mutableStateOf(editing?.isActive ?: true) }
         var saving by remember { mutableStateOf(false) }
+        var modalError by remember(editing) { mutableStateOf<String?>(null) }
+
+        val pwValid = editing != null && password.isEmpty() || password.length >= 8
 
         RoxyCenteredDialog(if (editing == null) "Tambah User" else "Edit User", { showForm = false }) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (modalError != null) RoxyBanner(modalError!!, isError = true, onDismiss = { modalError = null })
                 RoxyTextField(name, { name = it }, "Nama Lengkap")
                 RoxyTextField(email, { email = it }, "Email", keyboardType = KeyboardType.Email)
                 RoxyTextField(phone, { phone = it }, "No. HP", keyboardType = KeyboardType.Phone)
-                RoxyTextField(password, { password = it }, if (editing == null) "Password" else "Password Baru (opsional)", visualTransformation = PasswordVisualTransformation())
+                RoxyTextField(
+                    password,
+                    { password = it },
+                    if (editing == null) "Password (min. 8 karakter)" else "Password Baru (opsional)",
+                    visualTransformation = PasswordVisualTransformation(),
+                    isError = !pwValid && password.isNotEmpty()
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RoxyTextField(commRate, { commRate = it }, "Komisi (%)", Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
+                    RoxyTextField(commRate, { commRate = it.filter { c -> c.isDigit() || c == '.' } }, "Komisi (%)", Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
                     RoxyCurrencyField(salary, { salary = it }, "Gaji Pokok", Modifier.weight(1f))
                 }
                 Text("ROLE", style = MaterialTheme.typography.labelMedium)
@@ -133,27 +148,34 @@ fun UsersScreen(repo: RoxyRepository) {
                     branches.forEach { b -> FilterChip(branchId == b.id, { branchId = b.id }, { Text(b.name ?: "-") }) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Aktif", Modifier.weight(1f)); Switch(active, { active = it }) }
-                RoxyPrimaryButton("Simpan", loading = saving, enabled = name.isNotBlank() && email.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
-                    saving = true
-                    scope.launch {
-                        val body = mutableMapOf<String, Any?>(
-                            "name" to name.trim(), "email" to email.trim(), "phone" to phone.ifBlank { null },
-                            "role" to role, "branch_id" to branchId,
-                            "commission_rate" to (commRate.toDoubleOrNull() ?: 0.0),
-                            "monthly_salary" to (salary.toDoubleOrNull() ?: 0.0),
-                            "is_active" to active
-                        )
-                        if (password.isNotBlank()) {
-                            body["password"] = password
-                            body["password_confirmation"] = password
+                RoxyPrimaryButton(
+                    "Simpan",
+                    loading = saving,
+                    enabled = name.isNotBlank() && email.isNotBlank() && pwValid,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        modalError = null
+                        saving = true
+                        scope.launch {
+                            val body = mutableMapOf<String, Any?>(
+                                "name" to name.trim(), "email" to email.trim(), "phone" to phone.ifBlank { null },
+                                "role" to role, "branch_id" to branchId,
+                                "commission_rate" to (commRate.toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: 0.0),
+                                "monthly_salary" to (salary.toDoubleOrNull() ?: 0.0),
+                                "is_active" to active
+                            )
+                            if (password.isNotBlank()) {
+                                body["password"] = password
+                                body["password_confirmation"] = password
+                            }
+                            when (val res = repo.saveUser(editing?.id, body)) {
+                                is ApiResult.Success -> { isError = false; message = res.message; showForm = false; load(page) }
+                                is ApiResult.Error -> { modalError = res.message }
+                            }
+                            saving = false
                         }
-                        when (val res = repo.saveUser(editing?.id, body)) {
-                            is ApiResult.Success -> { isError = false; message = res.message; showForm = false; load(page) }
-                            is ApiResult.Error -> { isError = true; message = res.message }
-                        }
-                        saving = false
                     }
-                })
+                )
             }
         }
     }

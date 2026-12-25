@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -110,7 +111,7 @@ fun RoxyPageHeader(
                     .clip(RoundedCornerShape(12.dp))
                     .background(RoxyColors.Surface)
             ) {
-                Icon(Icons.Rounded.ArrowBack, contentDescription = "Kembali", tint = RoxyColors.TextMain)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali", tint = RoxyColors.TextMain)
             }
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -568,6 +569,9 @@ fun RoxyCenteredDialog(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
                     .padding(16.dp)
                     .heightIn(max = 680.dp),
                 shape = RoundedCornerShape(20.dp),

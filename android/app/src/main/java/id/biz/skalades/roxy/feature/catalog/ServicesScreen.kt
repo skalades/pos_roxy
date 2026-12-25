@@ -18,9 +18,11 @@ import androidx.compose.ui.unit.dp
 import id.biz.skalades.roxy.core.design.*
 import id.biz.skalades.roxy.core.network.ApiResult
 import id.biz.skalades.roxy.core.util.Formatters
-import id.biz.skalades.roxy.data.model.ServicesResponseDto
 import id.biz.skalades.roxy.data.model.ServiceDto
+import id.biz.skalades.roxy.data.model.ServicesResponseDto
 import id.biz.skalades.roxy.data.repository.RoxyRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -34,10 +36,13 @@ fun ServicesScreen(repo: RoxyRepository) {
     var editing by remember { mutableStateOf<ServiceDto?>(null) }
     var showForm by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<ServiceDto?>(null) }
+    var loadJob by remember { mutableStateOf<Job?>(null) }
 
-    fun load() {
-        loading = true
-        scope.launch {
+    fun load(debounced: Boolean = false) {
+        loadJob?.cancel()
+        loadJob = scope.launch {
+            if (debounced) delay(280)
+            loading = true
             when (val res = repo.services(search.ifBlank { null })) {
                 is ApiResult.Success -> data = res.data
                 is ApiResult.Error -> { isError = true; message = res.message }
@@ -61,7 +66,7 @@ fun ServicesScreen(repo: RoxyRepository) {
             )
         }
         if (message != null) item { RoxyBanner(message!!, isError, onDismiss = { message = null }) }
-        item { RoxySearchField(search, { search = it; load() }, "Cari layanan...") }
+        item { RoxySearchField(search, { search = it; load(debounced = true) }, "Cari layanan...", onSearch = { load() }) }
 
         val list = data?.services.orEmpty()
         if (loading && list.isEmpty()) {
@@ -79,10 +84,13 @@ fun ServicesScreen(repo: RoxyRepository) {
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Spacer(Modifier.height(4.dp))
-                            Text(
-                                Formatters.rupiah(svc.price),
-                                style = MaterialTheme.typography.titleMedium.copy(color = RoxyColors.Primary, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    Formatters.rupiah(svc.price),
+                                    style = MaterialTheme.typography.titleMedium.copy(color = RoxyColors.Primary, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+                                )
+                                RoxyStatusBadge(if (svc.isActive) "Aktif" else "Nonaktif", if (svc.isActive) "emerald" else "slate")
+                            }
                         }
                         IconButton(onClick = { editing = svc; showForm = true }) { Icon(Icons.Rounded.Edit, null, tint = RoxyColors.Primary) }
                         IconButton(onClick = { deleteTarget = svc }) { Icon(Icons.Rounded.DeleteOutline, null, tint = RoxyColors.DangerText) }
@@ -104,9 +112,11 @@ fun ServicesScreen(repo: RoxyRepository) {
         var reqNail by remember(editing) { mutableStateOf(editing?.requiresNailTechnician ?: false) }
         var active by remember(editing) { mutableStateOf(editing?.isActive ?: true) }
         var saving by remember { mutableStateOf(false) }
+        var modalError by remember(editing) { mutableStateOf<String?>(null) }
 
         RoxyCenteredDialog(if (editing == null) "Tambah Layanan" else "Edit Layanan", { showForm = false }) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (modalError != null) RoxyBanner(modalError!!, isError = true, onDismiss = { modalError = null })
                 RoxyTextField(name, { name = it }, "Nama Layanan")
                 RoxyCurrencyField(price, { price = it }, "Harga")
                 RoxyTextField(duration, { duration = it.filter { c -> c.isDigit() } }, "Durasi (menit)", keyboardType = KeyboardType.Number)
@@ -122,21 +132,28 @@ fun ServicesScreen(repo: RoxyRepository) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Butuh Barber", Modifier.weight(1f)); Switch(reqBarber, { reqBarber = it }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Butuh Nail Tech", Modifier.weight(1f)); Switch(reqNail, { reqNail = it }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Aktif", Modifier.weight(1f)); Switch(active, { active = it }) }
-                RoxyPrimaryButton("Simpan", loading = saving, enabled = name.isNotBlank() && catId != null, modifier = Modifier.fillMaxWidth(), onClick = {
-                    saving = true
-                    scope.launch {
-                        val body = mapOf(
-                            "name" to name.trim(), "category_id" to catId, "branch_id" to branchId,
-                            "price" to (price.toDoubleOrNull() ?: 0.0), "duration_minutes" to (duration.toIntOrNull() ?: 30),
-                            "requires_barber" to reqBarber, "requires_nail_technician" to reqNail, "is_active" to active
-                        )
-                        when (val res = repo.saveService(editing?.id, body)) {
-                            is ApiResult.Success -> { isError = false; message = res.message; showForm = false; load() }
-                            is ApiResult.Error -> { isError = true; message = res.message }
+                RoxyPrimaryButton(
+                    "Simpan",
+                    loading = saving,
+                    enabled = name.isNotBlank() && catId != null && (duration.toIntOrNull() ?: 0) >= 1,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        modalError = null
+                        saving = true
+                        scope.launch {
+                            val body = mapOf(
+                                "name" to name.trim(), "category_id" to catId, "branch_id" to branchId,
+                                "price" to (price.toDoubleOrNull() ?: 0.0), "duration_minutes" to (duration.toIntOrNull() ?: 30),
+                                "requires_barber" to reqBarber, "requires_nail_technician" to reqNail, "is_active" to active
+                            )
+                            when (val res = repo.saveService(editing?.id, body)) {
+                                is ApiResult.Success -> { isError = false; message = res.message; showForm = false; load() }
+                                is ApiResult.Error -> { modalError = res.message }
+                            }
+                            saving = false
                         }
-                        saving = false
                     }
-                })
+                )
             }
         }
     }

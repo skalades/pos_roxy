@@ -3,6 +3,8 @@ package id.biz.skalades.roxy.feature.reports
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -95,32 +97,41 @@ fun ShiftReportsScreen(repo: RoxyRepository, user: UserDto) {
     }
 
     detail?.let { d ->
-        var newClosing by remember(d.shift.id) { mutableStateOf((d.shift.closingBalance ?: d.expectedBalance).toLong().toString()) }
+        var newClosing by remember(d.shift.id) { mutableStateOf((d.shift.closingBalance ?: d.expectedBalance).coerceAtLeast(0.0).toLong().toString()) }
         var note by remember(d.shift.id) { mutableStateOf("") }
+        var saving by remember(d.shift.id) { mutableStateOf(false) }
+        var modalError by remember(d.shift.id) { mutableStateOf<String?>(null) }
+
         RoxyCenteredDialog("Detail Shift #${d.shift.id}", { detail = null }) {
-            RoxyKeyValueRow("Kasir", d.shift.user?.name ?: "-")
-            RoxyKeyValueRow("Cabang", d.shift.branch?.name ?: "-")
-            RoxyKeyValueRow("Modal Awal", Formatters.rupiah(d.shift.openingBalance))
-            RoxyKeyValueRow("Penjualan Tunai", Formatters.rupiah(d.cashSales))
-            RoxyKeyValueRow("Pengeluaran", Formatters.rupiah(d.cashExpenses), RoxyColors.DangerText)
-            RoxyKeyValueRow("Seharusnya", Formatters.rupiah(d.expectedBalance), bold = true)
-            RoxyKeyValueRow("Saldo Aktual", Formatters.rupiah(d.shift.closingBalance), bold = true)
-            if (user.role == "super_admin" && d.shift.status == "closed") {
-                HorizontalDivider(color = RoxyColors.Border, modifier = Modifier.padding(vertical = 8.dp))
-                Text("KOREKSI SALDO (SUPER ADMIN)", style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.height(6.dp))
-                RoxyCurrencyField(newClosing, { newClosing = it }, "Saldo Laci Koreksi")
-                Spacer(Modifier.height(6.dp))
-                RoxyTextField(note, { note = it }, "Alasan Koreksi")
-                Spacer(Modifier.height(8.dp))
-                RoxyPrimaryButton("Simpan Koreksi", modifier = Modifier.fillMaxWidth(), onClick = {
-                    scope.launch {
-                        when (val res = repo.correctShift(d.shift.id, newClosing.toDoubleOrNull() ?: 0.0, note.ifBlank { null })) {
-                            is ApiResult.Success -> { isError = false; message = res.message; detail = null; load(page) }
-                            is ApiResult.Error -> { isError = true; message = res.message }
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (modalError != null) RoxyBanner(modalError!!, isError = true, onDismiss = { modalError = null })
+                RoxyKeyValueRow("Kasir", d.shift.user?.name ?: "-")
+                RoxyKeyValueRow("Cabang", d.shift.branch?.name ?: "-")
+                RoxyKeyValueRow("Modal Awal", Formatters.rupiah(d.shift.openingBalance))
+                RoxyKeyValueRow("Penjualan Tunai", Formatters.rupiah(d.cashSales))
+                RoxyKeyValueRow("Pengeluaran", Formatters.rupiah(d.cashExpenses), RoxyColors.DangerText)
+                RoxyKeyValueRow("Seharusnya", Formatters.rupiah(d.expectedBalance), bold = true)
+                RoxyKeyValueRow("Saldo Aktual", Formatters.rupiah(d.shift.closingBalance), bold = true)
+                if (user.role == "super_admin" && d.shift.status == "closed") {
+                    HorizontalDivider(color = RoxyColors.Border, modifier = Modifier.padding(vertical = 8.dp))
+                    Text("KOREKSI SALDO (SUPER ADMIN)", style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.height(6.dp))
+                    RoxyCurrencyField(newClosing, { newClosing = it }, "Saldo Laci Koreksi")
+                    Spacer(Modifier.height(6.dp))
+                    RoxyTextField(note, { note = it }, "Alasan Koreksi")
+                    Spacer(Modifier.height(8.dp))
+                    RoxyPrimaryButton("Simpan Koreksi", loading = saving, modifier = Modifier.fillMaxWidth(), onClick = {
+                        modalError = null
+                        saving = true
+                        scope.launch {
+                            when (val res = repo.correctShift(d.shift.id, newClosing.toDoubleOrNull() ?: 0.0, note.ifBlank { null })) {
+                                is ApiResult.Success -> { isError = false; message = res.message; detail = null; load(page) }
+                                is ApiResult.Error -> { modalError = res.message }
+                            }
+                            saving = false
                         }
-                    }
-                })
+                    })
+                }
             }
         }
     }

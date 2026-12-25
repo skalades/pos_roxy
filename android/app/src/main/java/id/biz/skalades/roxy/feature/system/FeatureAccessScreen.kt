@@ -20,6 +20,8 @@ import kotlinx.coroutines.launch
 fun FeatureAccessScreen(repo: RoxyRepository) {
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
+    var updatingKey by remember { mutableStateOf<String?>(null) }
+    var showResetConfirm by remember { mutableStateOf(false) }
     var data by remember { mutableStateOf<FeatureAccessResponseDto?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
@@ -47,14 +49,7 @@ fun FeatureAccessScreen(repo: RoxyRepository) {
                 title = "Kontrol Akses",
                 subtitle = "Aktifkan/nonaktifkan fitur per role",
                 trailing = {
-                    TextButton(onClick = {
-                        scope.launch {
-                            when (val res = repo.resetFeatureAccess()) {
-                                is ApiResult.Success -> { isError = false; message = res.message; load() }
-                                is ApiResult.Error -> { isError = true; message = res.message }
-                            }
-                        }
-                    }) { Text("Reset") }
+                    TextButton(onClick = { showResetConfirm = true }) { Text("Reset") }
                 }
             )
         }
@@ -68,16 +63,20 @@ fun FeatureAccessScreen(repo: RoxyRepository) {
                     Spacer(Modifier.height(8.dp))
                     d.roles.forEach { role ->
                         val enabled = feat.access[role] ?: false
+                        val lockId = "${feat.key}:$role"
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Text(d.roleLabels[role] ?: role, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                             Switch(
                                 checked = enabled,
+                                enabled = updatingKey == null,
                                 onCheckedChange = { newVal ->
+                                    updatingKey = lockId
                                     scope.launch {
                                         when (val res = repo.updateFeatureAccess(feat.key, role, newVal)) {
                                             is ApiResult.Success -> { isError = false; message = res.message; load() }
                                             is ApiResult.Error -> { isError = true; message = res.message }
                                         }
+                                        updatingKey = null
                                     }
                                 }
                             )
@@ -86,5 +85,24 @@ fun FeatureAccessScreen(repo: RoxyRepository) {
                 }
             }
         }
+    }
+
+    if (showResetConfirm) {
+        RoxyConfirmDialog(
+            title = "Reset Kontrol Akses",
+            message = "Semua pengaturan akses fitur per role akan dikembalikan ke default.",
+            confirmText = "Reset",
+            isDanger = true,
+            onDismiss = { showResetConfirm = false },
+            onConfirm = {
+                showResetConfirm = false
+                scope.launch {
+                    when (val res = repo.resetFeatureAccess()) {
+                        is ApiResult.Success -> { isError = false; message = res.message; load() }
+                        is ApiResult.Error -> { isError = true; message = res.message }
+                    }
+                }
+            }
+        )
     }
 }

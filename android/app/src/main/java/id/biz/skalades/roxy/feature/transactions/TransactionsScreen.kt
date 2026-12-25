@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,6 +24,8 @@ import id.biz.skalades.roxy.data.model.PaginationMeta
 import id.biz.skalades.roxy.data.model.TransactionDto
 import id.biz.skalades.roxy.data.model.UserDto
 import id.biz.skalades.roxy.data.repository.RoxyRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -41,11 +45,14 @@ fun TransactionsScreen(
     var meta by remember { mutableStateOf(PaginationMeta()) }
     var detailTrx by remember { mutableStateOf<TransactionDto?>(null) }
     var deleteTarget by remember { mutableStateOf<TransactionDto?>(null) }
+    var loadJob by remember { mutableStateOf<Job?>(null) }
 
-    fun load(targetPage: Int = page) {
+    fun load(targetPage: Int = page, debounced: Boolean = false) {
         page = targetPage
-        loading = true
-        scope.launch {
+        loadJob?.cancel()
+        loadJob = scope.launch {
+            if (debounced) delay(280)
+            loading = true
             when (val res = repo.transactions(search.ifBlank { null }, dateFilter, targetPage)) {
                 is ApiResult.Success -> {
                     items = res.data.items
@@ -84,7 +91,8 @@ fun TransactionsScreen(
         item {
             RoxySearchField(
                 value = search,
-                onValueChange = { search = it; load(1) },
+                onValueChange = { search = it; load(1, debounced = true) },
+                onSearch = { load(1) },
                 placeholder = "Cari no transaksi / pelanggan..."
             )
         }
@@ -99,7 +107,7 @@ fun TransactionsScreen(
         if (loading && items.isEmpty()) {
             item { RoxyLoadingBox() }
         } else if (items.isEmpty()) {
-            item { RoxyEmptyState(Icons.Rounded.ReceiptLong, "Belum ada transaksi", "Coba ubah filter tanggal atau pencarian.") }
+            item { RoxyEmptyState(Icons.AutoMirrored.Rounded.ReceiptLong, "Belum ada transaksi", "Coba ubah filter tanggal atau pencarian.") }
         } else {
             items(items, key = { it.id }) { trx ->
                 RoxyCard(onClick = {
@@ -146,42 +154,48 @@ fun TransactionsScreen(
     }
 
     detailTrx?.let { trx ->
+        var printMsg by remember(trx.id) { mutableStateOf<String?>(null) }
+        var printErr by remember(trx.id) { mutableStateOf(false) }
+
         RoxyCenteredDialog(title = trx.transactionNumber ?: "Detail Transaksi", onDismiss = { detailTrx = null }) {
-            RoxyKeyValueRow("Tanggal", Formatters.shortDateTime(trx.createdAt))
-            RoxyKeyValueRow("Kasir", trx.cashier?.name ?: "-")
-            RoxyKeyValueRow("Pelanggan", trx.customer?.name ?: "Umum")
-            RoxyKeyValueRow("Pembayaran", Formatters.paymentLabel(trx.paymentMethod))
-            HorizontalDivider(color = RoxyColors.Border, modifier = Modifier.padding(vertical = 6.dp))
-            trx.items.orEmpty().forEach { item ->
-                RoxyKeyValueRow("${item.itemName} x${item.quantity}", Formatters.rupiah(item.totalPrice))
-                val staff = listOfNotNull(item.barber?.name, item.nailTechnician?.name).joinToString(", ")
-                if (staff.isNotBlank()) Text("  Staff: $staff", style = MaterialTheme.typography.bodyMedium)
-            }
-            HorizontalDivider(color = RoxyColors.Border, modifier = Modifier.padding(vertical = 6.dp))
-            RoxyKeyValueRow("Subtotal", Formatters.rupiah(trx.subtotal))
-            if ((trx.discountAmount ?: 0.0) > 0) RoxyKeyValueRow("Diskon", "-${Formatters.rupiah(trx.discountAmount)}", RoxyColors.SuccessText)
-            if ((trx.taxAmount ?: 0.0) > 0) RoxyKeyValueRow("Pajak", Formatters.rupiah(trx.taxAmount))
-            RoxyKeyValueRow("Total", Formatters.rupiah(trx.totalAmount), RoxyColors.Primary, bold = true)
-            Spacer(Modifier.height(12.dp))
-            RoxyPrimaryButton(
-                text = "Cetak Ulang Struk",
-                icon = Icons.Rounded.Print,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    val addr = repo.sessionStore.printerAddress
-                    if (addr.isNullOrBlank()) {
-                        isError = true
-                        message = "Pilih printer Bluetooth di menu Profil Saya."
-                    } else {
-                        scope.launch {
-                            val bytes = ThermalPrinterManager.buildTransactionReceipt(trx, repo.sessionStore.getAppSettings()?.appName ?: "Roxy POS")
-                            ThermalPrinterManager.printRaw(context, addr, bytes)
-                                .onSuccess { isError = false; message = "Struk dicetak ulang." }
-                                .onFailure { isError = true; message = "Gagal cetak: ${it.message}" }
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (printMsg != null) RoxyBanner(printMsg!!, isError = printErr, onDismiss = { printMsg = null })
+                RoxyKeyValueRow("Tanggal", Formatters.shortDateTime(trx.createdAt))
+                RoxyKeyValueRow("Kasir", trx.cashier?.name ?: "-")
+                RoxyKeyValueRow("Pelanggan", trx.customer?.name ?: "Umum")
+                RoxyKeyValueRow("Pembayaran", Formatters.paymentLabel(trx.paymentMethod))
+                HorizontalDivider(color = RoxyColors.Border, modifier = Modifier.padding(vertical = 6.dp))
+                trx.items.orEmpty().forEach { item ->
+                    RoxyKeyValueRow("${item.itemName} x${item.quantity}", Formatters.rupiah(item.totalPrice))
+                    val staff = listOfNotNull(item.barber?.name, item.nailTechnician?.name).joinToString(", ")
+                    if (staff.isNotBlank()) Text("  Staff: $staff", style = MaterialTheme.typography.bodyMedium)
+                }
+                HorizontalDivider(color = RoxyColors.Border, modifier = Modifier.padding(vertical = 6.dp))
+                RoxyKeyValueRow("Subtotal", Formatters.rupiah(trx.subtotal))
+                if ((trx.discountAmount ?: 0.0) > 0) RoxyKeyValueRow("Diskon", "-${Formatters.rupiah(trx.discountAmount)}", RoxyColors.SuccessText)
+                if ((trx.taxAmount ?: 0.0) > 0) RoxyKeyValueRow("Pajak", Formatters.rupiah(trx.taxAmount))
+                RoxyKeyValueRow("Total", Formatters.rupiah(trx.totalAmount), RoxyColors.Primary, bold = true)
+                Spacer(Modifier.height(12.dp))
+                RoxyPrimaryButton(
+                    text = "Cetak Ulang Struk",
+                    icon = Icons.Rounded.Print,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val addr = repo.sessionStore.printerAddress
+                        if (addr.isNullOrBlank()) {
+                            printErr = true
+                            printMsg = "Pilih printer Bluetooth di menu Profil Saya."
+                        } else {
+                            scope.launch {
+                                val bytes = ThermalPrinterManager.buildTransactionReceipt(trx, repo.sessionStore.getAppSettings()?.appName ?: "Roxy POS")
+                                ThermalPrinterManager.printRaw(context, addr, bytes)
+                                    .onSuccess { printErr = false; printMsg = "Struk dicetak ulang." }
+                                    .onFailure { printErr = true; printMsg = "Gagal cetak: ${it.message}" }
+                            }
                         }
                     }
-                }
-            )
+                )
+            }
         }
     }
 

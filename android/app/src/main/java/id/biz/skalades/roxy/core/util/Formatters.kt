@@ -2,20 +2,31 @@ package id.biz.skalades.roxy.core.util
 
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 object Formatters {
-    private val idLocale = Locale("in", "ID")
-    private val currencyFormat = NumberFormat.getNumberInstance(idLocale).apply {
-        maximumFractionDigits = 0
-        minimumFractionDigits = 0
+    private val idLocale: Locale = Locale.forLanguageTag("id-ID")
+    private val currencyFormatThreadLocal = object : ThreadLocal<NumberFormat>() {
+        override fun initialValue(): NumberFormat = NumberFormat.getNumberInstance(idLocale).apply {
+            maximumFractionDigits = 0
+            minimumFractionDigits = 0
+        }
     }
+
+    private val isoDateRegex = Regex("""^\d{4}-\d{2}-\d{2}$""")
+    private val yearMonthRegex = Regex("""^\d{4}-(0[1-9]|1[0-2])$""")
 
     fun rupiah(amount: Double?): String {
         val value = amount ?: 0.0
         val sign = if (value < 0) "-" else ""
-        return "${sign}Rp ${currencyFormat.format(kotlin.math.abs(value))}"
+        val nf = currencyFormatThreadLocal.get() ?: NumberFormat.getNumberInstance(idLocale).apply {
+            maximumFractionDigits = 0
+            minimumFractionDigits = 0
+        }
+        return "${sign}Rp ${nf.format(abs(value))}"
     }
 
     fun rupiah(amount: Int?): String = rupiah(amount?.toDouble() ?: 0.0)
@@ -56,10 +67,39 @@ object Formatters {
 
     fun todayIso(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
+    fun offsetDaysFromTodayIso(days: Int): String {
+        val cal = Calendar.getInstance()
+        cal.add(Calendar.DAY_OF_MONTH, days)
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+    }
+
     fun currentYearMonth(): String = SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
 
-    fun startOfMonthIso(): String {
-        val ym = currentYearMonth()
-        return "$ym-01"
+    fun startOfMonthIso(yearMonth: String = currentYearMonth()): String {
+        return "${yearMonth}-01"
     }
+
+    fun endOfMonthIso(yearMonth: String): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
+        val cal = Calendar.getInstance()
+        return runCatching {
+            val parts = yearMonth.split("-")
+            val year = parts[0].toInt()
+            val month = parts[1].toInt() - 1
+            cal.set(Calendar.YEAR, year)
+            cal.set(Calendar.MONTH, month)
+            cal.set(Calendar.DAY_OF_MONTH, 1)
+            val maxDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+            cal.set(Calendar.DAY_OF_MONTH, maxDay)
+            sdf.format(cal.time)
+        }.getOrElse { "${yearMonth}-28" }
+    }
+
+    fun isValidIsoDate(date: String): Boolean {
+        if (!isoDateRegex.matches(date)) return false
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
+        return runCatching { sdf.parse(date) != null }.getOrDefault(false)
+    }
+
+    fun isValidYearMonth(ym: String): Boolean = yearMonthRegex.matches(ym)
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -35,9 +36,22 @@ fun FinanceReportScreen(repo: RoxyRepository) {
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     fun load() {
+        val s = startDate.trim()
+        val e = endDate.trim()
+        if (!Formatters.isValidIsoDate(s) || !Formatters.isValidIsoDate(e)) {
+            errorMsg = "Format tanggal harus YYYY-MM-DD."
+            return
+        }
+        if (s > e) {
+            errorMsg = "Tanggal awal tidak boleh melebihi tanggal akhir."
+            return
+        }
+        startDate = s
+        endDate = e
+        errorMsg = null
         loading = true
         scope.launch {
-            when (val res = repo.financeReport(startDate, endDate)) {
+            when (val res = repo.financeReport(s, e)) {
                 is ApiResult.Success -> data = res.data
                 is ApiResult.Error -> errorMsg = res.message
             }
@@ -58,8 +72,14 @@ fun FinanceReportScreen(repo: RoxyRepository) {
                 subtitle = "$startDate s/d $endDate",
                 trailing = {
                     IconButton(onClick = {
-                        val url = repo.financePdfUrl(startDate, endDate, null)
-                        FileDownloader.download(context, url, "Laporan_Keuangan_${startDate}_${endDate}.pdf", repo.sessionStore.token)
+                        val s = startDate.trim()
+                        val e = endDate.trim()
+                        if (!Formatters.isValidIsoDate(s) || !Formatters.isValidIsoDate(e)) {
+                            errorMsg = "Format tanggal harus YYYY-MM-DD sebelum mengunduh PDF."
+                            return@IconButton
+                        }
+                        val url = repo.financePdfUrl(s, e, null)
+                        FileDownloader.download(context, url, "Laporan_Keuangan_${s}_${e}.pdf", repo.sessionStore.token)
                     }) { Icon(Icons.Rounded.Download, "Download PDF", tint = RoxyColors.Primary) }
                 }
             )
@@ -77,7 +97,7 @@ fun FinanceReportScreen(repo: RoxyRepository) {
             val s = rep.summary
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    RoxyKpiCard("Omzet Aktual", Formatters.rupiah(s.actualRevenue), Icons.Rounded.TrendingUp, "emerald", Modifier.weight(1f))
+                    RoxyKpiCard("Omzet Aktual", Formatters.rupiah(s.actualRevenue), Icons.AutoMirrored.Rounded.TrendingUp, "emerald", Modifier.weight(1f))
                     RoxyKpiCard("Laba Bersih", Formatters.rupiah(s.netProfit), Icons.Rounded.Savings, "teal", Modifier.weight(1f))
                 }
             }

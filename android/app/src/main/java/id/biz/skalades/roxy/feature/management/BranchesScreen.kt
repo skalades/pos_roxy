@@ -18,7 +18,22 @@ import id.biz.skalades.roxy.core.network.ApiResult
 import id.biz.skalades.roxy.data.model.BranchDto
 import id.biz.skalades.roxy.data.model.BranchesResponseDto
 import id.biz.skalades.roxy.data.repository.RoxyRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private fun sanitizeSignedDecimal(input: String): String {
+    val sb = StringBuilder()
+    var hasDot = false
+    input.forEachIndexed { idx, c ->
+        when {
+            c == '-' && idx == 0 -> sb.append(c)
+            c == '.' && !hasDot -> { sb.append(c); hasDot = true }
+            c.isDigit() -> sb.append(c)
+        }
+    }
+    return sb.toString()
+}
 
 @Composable
 fun BranchesScreen(repo: RoxyRepository) {
@@ -32,11 +47,14 @@ fun BranchesScreen(repo: RoxyRepository) {
     var editing by remember { mutableStateOf<BranchDto?>(null) }
     var showForm by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<BranchDto?>(null) }
+    var loadJob by remember { mutableStateOf<Job?>(null) }
 
-    fun load(p: Int = page) {
+    fun load(p: Int = page, debounced: Boolean = false) {
         page = p
-        loading = true
-        scope.launch {
+        loadJob?.cancel()
+        loadJob = scope.launch {
+            if (debounced) delay(280)
+            loading = true
             when (val res = repo.branches(search.ifBlank { null }, p)) {
                 is ApiResult.Success -> data = res.data
                 is ApiResult.Error -> { isError = true; message = res.message }
@@ -60,7 +78,7 @@ fun BranchesScreen(repo: RoxyRepository) {
             )
         }
         if (message != null) item { RoxyBanner(message!!, isError, onDismiss = { message = null }) }
-        item { RoxySearchField(search, { search = it; load(1) }, "Cari cabang / kode...") }
+        item { RoxySearchField(search, { search = it; load(1, debounced = true) }, "Cari cabang / kode...", onSearch = { load(1) }) }
 
         val list = data?.items.orEmpty()
         if (loading && list.isEmpty()) item { RoxyLoadingBox() }
@@ -97,35 +115,54 @@ fun BranchesScreen(repo: RoxyRepository) {
         var radius by remember(editing) { mutableStateOf((editing?.geofenceRadius ?: 100).toString()) }
         var active by remember(editing) { mutableStateOf(editing?.isActive ?: true) }
         var saving by remember { mutableStateOf(false) }
+        var modalError by remember(editing) { mutableStateOf<String?>(null) }
 
         RoxyCenteredDialog(if (editing == null) "Tambah Cabang" else "Edit Cabang", { showForm = false }) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (modalError != null) RoxyBanner(modalError!!, isError = true, onDismiss = { modalError = null })
                 RoxyTextField(name, { name = it }, "Nama Cabang")
                 RoxyTextField(code, { code = it }, "Kode Cabang")
                 RoxyTextField(address, { address = it }, "Alamat", singleLine = false)
                 RoxyTextField(phone, { phone = it }, "No. Telp", keyboardType = KeyboardType.Phone)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RoxyTextField(lat, { lat = it }, "Latitude", Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
-                    RoxyTextField(lng, { lng = it }, "Longitude", Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
+                    RoxyTextField(lat, { lat = sanitizeSignedDecimal(it) }, "Latitude", Modifier.weight(1f), placeholder = "-6.2088")
+                    RoxyTextField(lng, { lng = sanitizeSignedDecimal(it) }, "Longitude", Modifier.weight(1f), placeholder = "106.8456")
                 }
                 RoxyTextField(radius, { radius = it.filter { c -> c.isDigit() } }, "Radius Geofence (meter)", keyboardType = KeyboardType.Number)
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Aktif", Modifier.weight(1f)); Switch(active, { active = it }) }
-                RoxyPrimaryButton("Simpan", loading = saving, enabled = name.isNotBlank() && code.isNotBlank() && address.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
-                    saving = true
-                    scope.launch {
-                        val body = mapOf(
-                            "name" to name.trim(), "code" to code.trim(), "address" to address.trim(),
-                            "phone" to phone.ifBlank { null }, "latitude" to lat.toDoubleOrNull(),
-                            "longitude" to lng.toDoubleOrNull(), "geofence_radius" to (radius.toIntOrNull() ?: 100),
-                            "is_active" to active
-                        )
-                        when (val res = repo.saveBranch(editing?.id, body)) {
-                            is ApiResult.Success -> { isError = false; message = res.message; showForm = false; load(page) }
-                            is ApiResult.Error -> { isError = true; message = res.message }
+                RoxyPrimaryButton(
+                    "Simpan",
+                    loading = saving,
+                    enabled = name.isNotBlank() && code.isNotBlank() && address.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val parsedLat = if (lat.isBlank()) null else lat.toDoubleOrNull()
+                        val parsedLng = if (lng.isBlank()) null else lng.toDoubleOrNull()
+                        if (parsedLat != null && parsedLat !in -90.0..90.0) {
+                            modalError = "Latitude harus di antara -90 dan 90."
+                            return@RoxyPrimaryButton
                         }
-                        saving = false
+                        if (parsedLng != null && parsedLng !in -180.0..180.0) {
+                            modalError = "Longitude harus di antara -180 dan 180."
+                            return@RoxyPrimaryButton
+                        }
+                        modalError = null
+                        saving = true
+                        scope.launch {
+                            val body = mapOf(
+                                "name" to name.trim(), "code" to code.trim(), "address" to address.trim(),
+                                "phone" to phone.ifBlank { null }, "latitude" to parsedLat,
+                                "longitude" to parsedLng, "geofence_radius" to (radius.toIntOrNull()?.coerceAtLeast(1) ?: 100),
+                                "is_active" to active
+                            )
+                            when (val res = repo.saveBranch(editing?.id, body)) {
+                                is ApiResult.Success -> { isError = false; message = res.message; showForm = false; load(page) }
+                                is ApiResult.Error -> { modalError = res.message }
+                            }
+                            saving = false
+                        }
                     }
-                })
+                )
             }
         }
     }

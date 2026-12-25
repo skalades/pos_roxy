@@ -1,15 +1,18 @@
 package id.biz.skalades.roxy.data.repository
 
+import android.net.Uri
 import id.biz.skalades.roxy.core.network.ApiClient
 import id.biz.skalades.roxy.core.network.safeApiCall
 import id.biz.skalades.roxy.core.storage.SessionStore
 import id.biz.skalades.roxy.data.model.StoreTransactionPayload
+import kotlinx.coroutines.flow.SharedFlow
 
 class RoxyRepository(
     val sessionStore: SessionStore,
     val apiClient: ApiClient
 ) {
     private val api get() = apiClient.service()
+    val sessionExpired: SharedFlow<Unit> get() = apiClient.sessionExpired
 
     fun setBaseUrl(url: String) {
         sessionStore.baseUrl = url
@@ -155,15 +158,24 @@ class RoxyRepository(
     suspend fun restoreBackup(body: Map<String, Any?>) = safeApiCall { api.restoreBackup(body) }
     suspend fun deleteBackup(filename: String) = safeApiCall { api.deleteBackup(filename) }
 
-    // Absolute download URLs
+    // Absolute download URLs (properly encoded)
     fun payrollPdfUrl(startDate: String, endDate: String, branchId: Long?): String {
-        val b = branchId?.let { "&branch_id=$it" } ?: ""
-        return "${sessionStore.baseUrl}api/v1/payroll/export?start_date=$startDate&end_date=$endDate$b"
+        val builder = Uri.parse("${sessionStore.baseUrl}api/v1/payroll/export").buildUpon()
+            .appendQueryParameter("start_date", startDate)
+            .appendQueryParameter("end_date", endDate)
+        branchId?.let { builder.appendQueryParameter("branch_id", it.toString()) }
+        return builder.build().toString()
     }
     fun financePdfUrl(startDate: String, endDate: String, branchId: Long?): String {
-        val b = branchId?.let { "&branch_id=$it" } ?: ""
-        return "${sessionStore.baseUrl}api/v1/reports/finance/export?start_date=$startDate&end_date=$endDate$b"
+        val builder = Uri.parse("${sessionStore.baseUrl}api/v1/reports/finance/export").buildUpon()
+            .appendQueryParameter("start_date", startDate)
+            .appendQueryParameter("end_date", endDate)
+        branchId?.let { builder.appendQueryParameter("branch_id", it.toString()) }
+        return builder.build().toString()
     }
     fun backupDownloadUrl(filename: String): String =
-        "${sessionStore.baseUrl}api/v1/system/backup/download/$filename"
+        Uri.parse("${sessionStore.baseUrl}api/v1/system/backup/download").buildUpon()
+            .appendPath(filename)
+            .build()
+            .toString()
 }

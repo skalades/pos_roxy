@@ -2,6 +2,8 @@ package id.biz.skalades.roxy.feature.shifts
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -208,7 +210,7 @@ fun ShiftsScreen(
                                 containerColor = RoxyColors.DangerSolid,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
-                                    closingAmount = d.expectedBalance.toLong().toString()
+                                    closingAmount = d.expectedBalance.coerceAtLeast(0.0).toLong().toString()
                                     showCloseDialog = true
                                 }
                             )
@@ -268,63 +270,67 @@ fun ShiftsScreen(
     }
 
     if (showCloseDialog) {
+        var modalError by remember { mutableStateOf<String?>(null) }
         RoxyCenteredDialog(title = "Tutup Shift Kasir", onDismiss = { showCloseDialog = false }) {
-            RoxyKeyValueRow("Saldo Seharusnya", Formatters.rupiah(data?.expectedBalance), bold = true)
-            Spacer(Modifier.height(10.dp))
-            RoxyCurrencyField(
-                value = closingAmount,
-                onValueChange = { closingAmount = it },
-                label = "Uang Aktual di Laci"
-            )
-            val diff = (closingAmount.toDoubleOrNull() ?: 0.0) - (data?.expectedBalance ?: 0.0)
-            Spacer(Modifier.height(6.dp))
-            RoxyKeyValueRow(
-                "Selisih",
-                Formatters.rupiah(diff),
-                if (diff < 0) RoxyColors.DangerText else RoxyColors.SuccessText,
-                bold = true
-            )
-            Spacer(Modifier.height(10.dp))
-            RoxyTextField(
-                value = closingNotes,
-                onValueChange = { closingNotes = it },
-                label = "Catatan Penutupan (opsional)",
-                singleLine = false
-            )
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RoxySecondaryButton("Batal", modifier = Modifier.weight(1f), onClick = { showCloseDialog = false })
-                RoxyPrimaryButton(
-                    text = "Konfirmasi Tutup",
-                    containerColor = RoxyColors.DangerSolid,
-                    loading = submitting,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        submitting = true
-                        scope.launch {
-                            when (val res = repo.closeShift(closingAmount.toDoubleOrNull() ?: 0.0, closingNotes.ifBlank { null })) {
-                                is ApiResult.Success -> {
-                                    isError = false
-                                    message = res.message ?: "Shift berhasil ditutup."
-                                    showCloseDialog = false
-                                    closingNotes = ""
-                                    val reportMap = res.data["report"]
-                                    if (reportMap != null) {
-                                        lastReport = runCatching {
-                                            gson.fromJson(gson.toJson(reportMap), ShiftReportDataDto::class.java)
-                                        }.getOrNull()
-                                    }
-                                    load()
-                                }
-                                is ApiResult.Error -> {
-                                    isError = true
-                                    message = res.message
-                                }
-                            }
-                            submitting = false
-                        }
-                    }
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (modalError != null) RoxyBanner(modalError!!, isError = true, onDismiss = { modalError = null })
+                RoxyKeyValueRow("Saldo Seharusnya", Formatters.rupiah(data?.expectedBalance), bold = true)
+                Spacer(Modifier.height(10.dp))
+                RoxyCurrencyField(
+                    value = closingAmount,
+                    onValueChange = { closingAmount = it },
+                    label = "Uang Aktual di Laci"
                 )
+                val diff = (closingAmount.toDoubleOrNull() ?: 0.0) - (data?.expectedBalance ?: 0.0)
+                Spacer(Modifier.height(6.dp))
+                RoxyKeyValueRow(
+                    "Selisih",
+                    Formatters.rupiah(diff),
+                    if (diff < 0) RoxyColors.DangerText else RoxyColors.SuccessText,
+                    bold = true
+                )
+                Spacer(Modifier.height(10.dp))
+                RoxyTextField(
+                    value = closingNotes,
+                    onValueChange = { closingNotes = it },
+                    label = "Catatan Penutupan (opsional)",
+                    singleLine = false
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RoxySecondaryButton("Batal", modifier = Modifier.weight(1f), onClick = { showCloseDialog = false })
+                    RoxyPrimaryButton(
+                        text = "Konfirmasi Tutup",
+                        containerColor = RoxyColors.DangerSolid,
+                        loading = submitting,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            modalError = null
+                            submitting = true
+                            scope.launch {
+                                when (val res = repo.closeShift(closingAmount.toDoubleOrNull() ?: 0.0, closingNotes.ifBlank { null })) {
+                                    is ApiResult.Success -> {
+                                        isError = false
+                                        message = res.message ?: "Shift berhasil ditutup."
+                                        showCloseDialog = false
+                                        closingNotes = ""
+                                        val reportMap = res.data["report"]
+                                        if (reportMap != null) {
+                                            lastReport = runCatching {
+                                                gson.fromJson(gson.toJson(reportMap), ShiftReportDataDto::class.java)
+                                            }.getOrNull()
+                                        }
+                                        load()
+                                    }
+                                    is ApiResult.Error -> {
+                                        modalError = res.message
+                                    }
+                                }
+                                submitting = false
+                            }
+                        }
+                    )
+                }
             }
         }
     }

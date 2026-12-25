@@ -20,7 +20,13 @@ object ThermalPrinterManager {
     fun pairedDevices(context: Context): List<BluetoothDevice> {
         val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter: BluetoothAdapter? = manager?.adapter
-        return adapter?.bondedDevices?.toList().orEmpty()
+        if (adapter == null || !adapter.isEnabled) return emptyList()
+        return adapter.bondedDevices?.toList().orEmpty()
+    }
+
+    fun isBluetoothEnabled(context: Context): Boolean {
+        val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        return manager?.adapter?.isEnabled == true
     }
 
     @SuppressLint("MissingPermission")
@@ -28,109 +34,128 @@ object ThermalPrinterManager {
         withContext(Dispatchers.IO) {
             runCatching {
                 val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-                    ?: error("Bluetooth tidak tersedia")
-                val adapter = manager.adapter ?: error("Bluetooth tidak aktif")
+                    ?: error("Bluetooth tidak tersedia di perangkat ini.")
+                val adapter = manager.adapter ?: error("Bluetooth tidak tersedia di perangkat ini.")
+                if (!adapter.isEnabled) error("Bluetooth belum diaktifkan.")
+                runCatching { adapter.cancelDiscovery() }
+
                 val device = adapter.getRemoteDevice(deviceAddress)
-                val socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
-                socket.connect()
-                socket.outputStream.use { out ->
-                    out.write(data)
-                    out.flush()
+                device.createRfcommSocketToServiceRecord(SPP_UUID).use { socket ->
+                    socket.connect()
+                    socket.outputStream.apply {
+                        write(data)
+                        flush()
+                    }
+                    Unit
                 }
-                socket.close()
             }
         }
 
+    private fun sanitize(text: String): String =
+        text.replace("\r", " ")
+            .replace("\n", " ")
+            .replace(Regex("[^\\x20-\\x7E]"), " ")
+
+    private fun ByteArrayOutputStream.writeEscPosRow(left: String, right: String, width: Int = 32) {
+        val safeLeft = sanitize(left)
+        val safeRight = sanitize(right)
+        val formatted = if (safeRight.length >= width) {
+            "$safeLeft\n${safeRight.padStart(width)}"
+        } else {
+            val maxLeft = (width - safeRight.length - 1).coerceAtLeast(0)
+            val l = if (maxLeft > 0) safeLeft.take(maxLeft) else ""
+            val spaces = (width - l.length - safeRight.length).coerceAtLeast(1)
+            l + " ".repeat(spaces) + safeRight
+        }
+        write("$formatted\n".toByteArray(Charsets.US_ASCII))
+    }
+
+    private fun ByteArrayOutputStream.writeEscPosLine(text: String) {
+        write("${sanitize(text)}\n".toByteArray(Charsets.US_ASCII))
+    }
+
+    private fun ByteArrayOutputStream.writeCmd(vararg bytes: Int) {
+        bytes.forEach { write(it) }
+    }
+
     fun buildTransactionReceipt(trx: TransactionDto, appName: String): ByteArray {
         val out = ByteArrayOutputStream()
-        fun cmd(vararg bytes: Int) { bytes.forEach { out.write(it) } }
-        fun line(text: String) { out.write("$text\n".toByteArray(Charsets.UTF_8)) }
-        fun row(left: String, right: String, width: Int = 32) {
-            val l = left.take(width - right.length - 1)
-            val spaces = (width - l.length - right.length).coerceAtLeast(1)
-            line(l + " ".repeat(spaces) + right)
+        out.apply {
+            writeCmd(0x1B, 0x40)       // Init
+            writeCmd(0x1B, 0x61, 0x01) // Center
+            writeCmd(0x1B, 0x45, 0x01) // Bold on
+            writeEscPosLine(appName.uppercase())
+            writeCmd(0x1B, 0x45, 0x00) // Bold off
+            trx.branch?.name?.let { writeEscPosLine(it) }
+            trx.branch?.address?.let { writeEscPosLine(it) }
+            trx.branch?.phone?.let { writeEscPosLine("Telp: $it") }
+            writeEscPosLine("--------------------------------")
+            writeCmd(0x1B, 0x61, 0x00) // Left
+            writeEscPosLine("No   : ${trx.transactionNumber ?: "-"}")
+            writeEscPosLine("Tgl  : ${Formatters.shortDateTime(trx.createdAt)}")
+            writeEscPosLine("Kasir: ${trx.cashier?.name ?: "-"}")
+            trx.customer?.name?.let { writeEscPosLine("Cust : $it") }
+            writeEscPosLine("--------------------------------")
+            trx.items.orEmpty().forEach { item ->
+                writeEscPosLine(item.itemName ?: "-")
+                val staff = listOfNotNull(item.barber?.name, item.nailTechnician?.name).joinToString(", ")
+                if (staff.isNotBlank()) writeEscPosLine("  Staff: $staff")
+                writeEscPosRow("${item.quantity} x ${Formatters.rupiah(item.unitPrice)}", Formatters.rupiah(item.totalPrice))
+            }
+            writeEscPosLine("--------------------------------")
+            writeEscPosRow("Subtotal", Formatters.rupiah(trx.subtotal))
+            if ((trx.discountAmount ?: 0.0) > 0) writeEscPosRow("Diskon", "-${Formatters.rupiah(trx.discountAmount)}")
+            if ((trx.taxAmount ?: 0.0) > 0) writeEscPosRow("Pajak", Formatters.rupiah(trx.taxAmount))
+            writeCmd(0x1B, 0x45, 0x01)
+            writeEscPosRow("TOTAL", Formatters.rupiah(trx.totalAmount))
+            writeCmd(0x1B, 0x45, 0x00)
+            writeEscPosRow("Bayar (${Formatters.paymentLabel(trx.paymentMethod)})", Formatters.rupiah(trx.amountPaid))
+            writeEscPosRow("Kembali", Formatters.rupiah(trx.changeAmount))
+            writeEscPosLine("--------------------------------")
+            writeCmd(0x1B, 0x61, 0x01)
+            writeEscPosLine("Terima kasih atas kunjungan Anda")
+            write("\n\n\n".toByteArray(Charsets.US_ASCII))
         }
-
-        cmd(0x1B, 0x40)       // Init
-        cmd(0x1B, 0x61, 0x01) // Center
-        cmd(0x1B, 0x45, 0x01) // Bold on
-        line(appName.uppercase())
-        cmd(0x1B, 0x45, 0x00) // Bold off
-        trx.branch?.name?.let { line(it) }
-        trx.branch?.address?.let { line(it) }
-        trx.branch?.phone?.let { line("Telp: $it") }
-        line("--------------------------------")
-        cmd(0x1B, 0x61, 0x00) // Left
-        line("No   : ${trx.transactionNumber ?: "-"}")
-        line("Tgl  : ${Formatters.shortDateTime(trx.createdAt)}")
-        line("Kasir: ${trx.cashier?.name ?: "-"}")
-        trx.customer?.name?.let { line("Cust : $it") }
-        line("--------------------------------")
-        trx.items.orEmpty().forEach { item ->
-            line(item.itemName ?: "-")
-            val staff = listOfNotNull(item.barber?.name, item.nailTechnician?.name).joinToString(", ")
-            if (staff.isNotBlank()) line("  Staff: $staff")
-            row("${item.quantity} x ${Formatters.rupiah(item.unitPrice)}", Formatters.rupiah(item.totalPrice))
-        }
-        line("--------------------------------")
-        row("Subtotal", Formatters.rupiah(trx.subtotal))
-        if ((trx.discountAmount ?: 0.0) > 0) row("Diskon", "-${Formatters.rupiah(trx.discountAmount)}")
-        if ((trx.taxAmount ?: 0.0) > 0) row("Pajak", Formatters.rupiah(trx.taxAmount))
-        cmd(0x1B, 0x45, 0x01)
-        row("TOTAL", Formatters.rupiah(trx.totalAmount))
-        cmd(0x1B, 0x45, 0x00)
-        row("Bayar (${Formatters.paymentLabel(trx.paymentMethod)})", Formatters.rupiah(trx.amountPaid))
-        row("Kembali", Formatters.rupiah(trx.changeAmount))
-        line("--------------------------------")
-        cmd(0x1B, 0x61, 0x01)
-        line("Terima kasih atas kunjungan Anda")
-        line("\n\n\n")
         return out.toByteArray()
     }
 
     fun buildShiftReport(report: ShiftReportDataDto, appName: String): ByteArray {
         val out = ByteArrayOutputStream()
-        fun cmd(vararg bytes: Int) { bytes.forEach { out.write(it) } }
-        fun line(text: String) { out.write("$text\n".toByteArray(Charsets.UTF_8)) }
-        fun row(left: String, right: String, width: Int = 32) {
-            val l = left.take(width - right.length - 1)
-            val spaces = (width - l.length - right.length).coerceAtLeast(1)
-            line(l + " ".repeat(spaces) + right)
-        }
-
-        cmd(0x1B, 0x40)
-        cmd(0x1B, 0x61, 0x01)
-        cmd(0x1B, 0x45, 0x01)
-        line("LAPORAN TUTUP SHIFT")
-        line(appName.uppercase())
-        cmd(0x1B, 0x45, 0x00)
-        line("--------------------------------")
-        cmd(0x1B, 0x61, 0x00)
-        report.branchName?.let { line("Cabang: $it") }
-        report.cashierName?.let { line("Kasir : $it") }
-        line("Buka  : ${Formatters.shortDateTime(report.openedAt)}")
-        line("Tutup : ${Formatters.shortDateTime(report.closedAt)}")
-        line("--------------------------------")
-        row("Modal Awal", Formatters.rupiah(report.openingBalance))
-        row("Penj. Tunai", Formatters.rupiah(report.cashSales))
-        row("Pengeluaran", "-${Formatters.rupiah(report.cashExpenses)}")
-        row("Total Jasa", Formatters.rupiah(report.servicesTotal))
-        row("Total Produk", Formatters.rupiah(report.productsTotal))
-        row("Total Diskon", Formatters.rupiah(report.totalDiscount))
-        line("--------------------------------")
-        cmd(0x1B, 0x45, 0x01)
-        row("Seharusnya", Formatters.rupiah(report.expectedBalance))
-        row("Uang Laci", Formatters.rupiah(report.closingBalance))
-        row("Selisih", Formatters.rupiah(report.difference))
-        cmd(0x1B, 0x45, 0x00)
-        if (!report.barberCommissions.isNullOrEmpty()) {
-            line("--------------------------------")
-            line("KOMISI STAFF:")
-            report.barberCommissions.forEach {
-                row(it.name ?: "-", Formatters.rupiah(it.total))
+        out.apply {
+            writeCmd(0x1B, 0x40)
+            writeCmd(0x1B, 0x61, 0x01)
+            writeCmd(0x1B, 0x45, 0x01)
+            writeEscPosLine("LAPORAN TUTUP SHIFT")
+            writeEscPosLine(appName.uppercase())
+            writeCmd(0x1B, 0x45, 0x00)
+            writeEscPosLine("--------------------------------")
+            writeCmd(0x1B, 0x61, 0x00)
+            report.branchName?.let { writeEscPosLine("Cabang: $it") }
+            report.cashierName?.let { writeEscPosLine("Kasir : $it") }
+            writeEscPosLine("Buka  : ${Formatters.shortDateTime(report.openedAt)}")
+            writeEscPosLine("Tutup : ${Formatters.shortDateTime(report.closedAt)}")
+            writeEscPosLine("--------------------------------")
+            writeEscPosRow("Modal Awal", Formatters.rupiah(report.openingBalance))
+            writeEscPosRow("Penj. Tunai", Formatters.rupiah(report.cashSales))
+            writeEscPosRow("Pengeluaran", "-${Formatters.rupiah(report.cashExpenses)}")
+            writeEscPosRow("Total Jasa", Formatters.rupiah(report.servicesTotal))
+            writeEscPosRow("Total Produk", Formatters.rupiah(report.productsTotal))
+            writeEscPosRow("Total Diskon", Formatters.rupiah(report.totalDiscount))
+            writeEscPosLine("--------------------------------")
+            writeCmd(0x1B, 0x45, 0x01)
+            writeEscPosRow("Seharusnya", Formatters.rupiah(report.expectedBalance))
+            writeEscPosRow("Uang Laci", Formatters.rupiah(report.closingBalance))
+            writeEscPosRow("Selisih", Formatters.rupiah(report.difference))
+            writeCmd(0x1B, 0x45, 0x00)
+            if (!report.barberCommissions.isNullOrEmpty()) {
+                writeEscPosLine("--------------------------------")
+                writeEscPosLine("KOMISI STAFF:")
+                report.barberCommissions.forEach {
+                    writeEscPosRow(it.name ?: "-", Formatters.rupiah(it.total))
+                }
             }
+            write("\n\n\n".toByteArray(Charsets.US_ASCII))
         }
-        line("\n\n\n")
         return out.toByteArray()
     }
 }

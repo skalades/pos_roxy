@@ -21,6 +21,8 @@ import id.biz.skalades.roxy.core.util.Formatters
 import id.biz.skalades.roxy.data.model.ProductDto
 import id.biz.skalades.roxy.data.model.ProductsResponseDto
 import id.biz.skalades.roxy.data.repository.RoxyRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -35,10 +37,13 @@ fun ProductsScreen(repo: RoxyRepository) {
     var showForm by remember { mutableStateOf(false) }
     var stockTarget by remember { mutableStateOf<ProductDto?>(null) }
     var deleteTarget by remember { mutableStateOf<ProductDto?>(null) }
+    var loadJob by remember { mutableStateOf<Job?>(null) }
 
-    fun load() {
-        loading = true
-        scope.launch {
+    fun load(debounced: Boolean = false) {
+        loadJob?.cancel()
+        loadJob = scope.launch {
+            if (debounced) delay(280)
+            loading = true
             when (val res = repo.products(search.ifBlank { null })) {
                 is ApiResult.Success -> data = res.data
                 is ApiResult.Error -> { isError = true; message = res.message }
@@ -62,7 +67,7 @@ fun ProductsScreen(repo: RoxyRepository) {
             )
         }
         if (message != null) item { RoxyBanner(message!!, isError, onDismiss = { message = null }) }
-        item { RoxySearchField(search, { search = it; load() }, "Cari produk / barcode...") }
+        item { RoxySearchField(search, { search = it; load(debounced = true) }, "Cari produk / barcode...", onSearch = { load() }) }
 
         val list = data?.products.orEmpty()
         if (loading && list.isEmpty()) {
@@ -77,7 +82,7 @@ fun ProductsScreen(repo: RoxyRepository) {
                             Text(prd.name, style = MaterialTheme.typography.titleMedium)
                             Text("${prd.category?.name ?: "-"} · ${prd.branch?.name ?: "-"}", style = MaterialTheme.typography.bodyMedium)
                             Spacer(Modifier.height(4.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     Formatters.rupiah(prd.price),
                                     style = MaterialTheme.typography.titleMedium.copy(color = RoxyColors.Primary, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
@@ -86,6 +91,7 @@ fun ProductsScreen(repo: RoxyRepository) {
                                     "Stok: ${prd.stockQuantity}",
                                     if (prd.stockQuantity <= 0) "rose" else if (prd.stockQuantity <= prd.minStockLevel) "amber" else "emerald"
                                 )
+                                if (!prd.isActive) RoxyStatusBadge("Nonaktif", "slate")
                             }
                         }
                         IconButton(onClick = { stockTarget = prd }) { Icon(Icons.Rounded.SwapVert, "Stok", tint = RoxyColors.InfoText) }
@@ -98,26 +104,60 @@ fun ProductsScreen(repo: RoxyRepository) {
     }
 
     stockTarget?.let { prd ->
-        var adjText by remember { mutableStateOf("") }
-        var reason by remember { mutableStateOf("") }
+        var isAddition by remember(prd.id) { mutableStateOf(true) }
+        var qtyText by remember(prd.id) { mutableStateOf("") }
+        var reason by remember(prd.id) { mutableStateOf("") }
         var saving by remember { mutableStateOf(false) }
+        var modalError by remember(prd.id) { mutableStateOf<String?>(null) }
+        val delta = (qtyText.toIntOrNull() ?: 0) * (if (isAddition) 1 else -1)
+        val previewStock = prd.stockQuantity + delta
+
         RoxyCenteredDialog("Atur Stok · ${prd.name}", { stockTarget = null }) {
-            RoxyKeyValueRow("Stok Saat Ini", "${prd.stockQuantity}")
-            Spacer(Modifier.height(8.dp))
-            RoxyTextField(adjText, { adjText = it }, "Penyesuaian (+10 / -5)", keyboardType = KeyboardType.Number)
-            Spacer(Modifier.height(8.dp))
-            RoxyTextField(reason, { reason = it }, "Alasan (opsional)")
-            Spacer(Modifier.height(14.dp))
-            RoxyPrimaryButton("Simpan Stok", loading = saving, enabled = adjText.toIntOrNull() != null, modifier = Modifier.fillMaxWidth(), onClick = {
-                saving = true
-                scope.launch {
-                    when (val res = repo.adjustStock(prd.id, adjText.toIntOrNull() ?: 0, reason.ifBlank { null })) {
-                        is ApiResult.Success -> { isError = false; message = res.message; stockTarget = null; load() }
-                        is ApiResult.Error -> { isError = true; message = res.message }
-                    }
-                    saving = false
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (modalError != null) RoxyBanner(modalError!!, isError = true, onDismiss = { modalError = null })
+                RoxyKeyValueRow("Stok Saat Ini", "${prd.stockQuantity}")
+                RoxyKeyValueRow(
+                    "Stok Baru",
+                    "$previewStock",
+                    if (previewStock < 0) RoxyColors.DangerText else RoxyColors.Primary,
+                    bold = true
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = isAddition,
+                        onClick = { isAddition = true },
+                        label = { Text("Tambah (+)") }
+                    )
+                    FilterChip(
+                        selected = !isAddition,
+                        onClick = { isAddition = false },
+                        label = { Text("Kurangi (-)") }
+                    )
                 }
-            })
+                Spacer(Modifier.height(8.dp))
+                RoxyTextField(qtyText, { qtyText = it.filter { c -> c.isDigit() } }, "Jumlah", keyboardType = KeyboardType.Number)
+                Spacer(Modifier.height(8.dp))
+                RoxyTextField(reason, { reason = it }, "Alasan (opsional)")
+                Spacer(Modifier.height(14.dp))
+                RoxyPrimaryButton(
+                    "Simpan Stok",
+                    loading = saving,
+                    enabled = (qtyText.toIntOrNull() ?: 0) > 0 && previewStock >= 0,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        modalError = null
+                        saving = true
+                        scope.launch {
+                            when (val res = repo.adjustStock(prd.id, delta, reason.ifBlank { null })) {
+                                is ApiResult.Success -> { isError = false; message = res.message; stockTarget = null; load() }
+                                is ApiResult.Error -> { modalError = res.message }
+                            }
+                            saving = false
+                        }
+                    }
+                )
+            }
         }
     }
 
@@ -132,10 +172,13 @@ fun ProductsScreen(repo: RoxyRepository) {
         var barcode by remember(editing) { mutableStateOf(editing?.barcode ?: "") }
         var catId by remember(editing) { mutableStateOf(editing?.categoryId ?: cats.firstOrNull()?.id) }
         var branchId by remember(editing) { mutableStateOf(editing?.branchId ?: branches.firstOrNull()?.id) }
+        var active by remember(editing) { mutableStateOf(editing?.isActive ?: true) }
         var saving by remember { mutableStateOf(false) }
+        var modalError by remember(editing) { mutableStateOf<String?>(null) }
 
         RoxyCenteredDialog(if (editing == null) "Tambah Produk" else "Edit Produk", { showForm = false }) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (modalError != null) RoxyBanner(modalError!!, isError = true, onDismiss = { modalError = null })
                 RoxyTextField(name, { name = it }, "Nama Produk")
                 RoxyCurrencyField(price, { price = it }, "Harga Jual")
                 RoxyCurrencyField(cost, { cost = it }, "Harga Modal")
@@ -152,22 +195,33 @@ fun ProductsScreen(repo: RoxyRepository) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     branches.forEach { b -> FilterChip(branchId == b.id, { branchId = b.id }, { Text(b.name ?: "-") }) }
                 }
-                RoxyPrimaryButton("Simpan", loading = saving, enabled = name.isNotBlank() && catId != null && branchId != null, modifier = Modifier.fillMaxWidth(), onClick = {
-                    saving = true
-                    scope.launch {
-                        val body = mapOf(
-                            "name" to name.trim(), "category_id" to catId, "branch_id" to branchId,
-                            "price" to (price.toDoubleOrNull() ?: 0.0), "cost_price" to (cost.toDoubleOrNull() ?: 0.0),
-                            "stock_quantity" to (stock.toIntOrNull() ?: 0), "min_stock_level" to (minStock.toIntOrNull() ?: 5),
-                            "barcode" to barcode.ifBlank { null }, "is_active" to true
-                        )
-                        when (val res = repo.saveProduct(editing?.id, body)) {
-                            is ApiResult.Success -> { isError = false; message = res.message; showForm = false; load() }
-                            is ApiResult.Error -> { isError = true; message = res.message }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Aktif", Modifier.weight(1f))
+                    Switch(active, { active = it })
+                }
+                RoxyPrimaryButton(
+                    "Simpan",
+                    loading = saving,
+                    enabled = name.isNotBlank() && catId != null && branchId != null,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        modalError = null
+                        saving = true
+                        scope.launch {
+                            val body = mapOf(
+                                "name" to name.trim(), "category_id" to catId, "branch_id" to branchId,
+                                "price" to (price.toDoubleOrNull() ?: 0.0), "cost_price" to (cost.toDoubleOrNull() ?: 0.0),
+                                "stock_quantity" to (stock.toIntOrNull() ?: 0), "min_stock_level" to (minStock.toIntOrNull() ?: 5),
+                                "barcode" to barcode.ifBlank { null }, "is_active" to active
+                            )
+                            when (val res = repo.saveProduct(editing?.id, body)) {
+                                is ApiResult.Success -> { isError = false; message = res.message; showForm = false; load() }
+                                is ApiResult.Error -> { modalError = res.message }
+                            }
+                            saving = false
                         }
-                        saving = false
                     }
-                })
+                )
             }
         }
     }

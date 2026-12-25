@@ -7,7 +7,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,9 +19,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import id.biz.skalades.roxy.BuildConfig
 import id.biz.skalades.roxy.core.design.*
 import id.biz.skalades.roxy.core.network.ApiResult
 import id.biz.skalades.roxy.core.printer.ThermalPrinterManager
+import id.biz.skalades.roxy.core.storage.SessionStore
 import id.biz.skalades.roxy.core.util.Formatters
 import id.biz.skalades.roxy.data.model.UserDto
 import id.biz.skalades.roxy.data.repository.RoxyRepository
@@ -39,6 +44,8 @@ fun ProfileScreen(
     var currentPw by remember { mutableStateOf("") }
     var newPw by remember { mutableStateOf("") }
     var confirmPw by remember { mutableStateOf("") }
+    var savingProfile by remember { mutableStateOf(false) }
+    var savingPw by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
     var showPrinterDialog by remember { mutableStateOf(false) }
@@ -68,7 +75,8 @@ fun ProfileScreen(
                 Spacer(Modifier.height(8.dp))
                 RoxyTextField(email, { email = it }, "Email")
                 Spacer(Modifier.height(12.dp))
-                RoxyPrimaryButton("Simpan Profil", modifier = Modifier.fillMaxWidth(), onClick = {
+                RoxyPrimaryButton("Simpan Profil", loading = savingProfile, enabled = name.isNotBlank() && email.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
+                    savingProfile = true
                     scope.launch {
                         when (val res = repo.updateProfile(name.trim(), email.trim())) {
                             is ApiResult.Success -> {
@@ -77,6 +85,7 @@ fun ProfileScreen(
                             }
                             is ApiResult.Error -> { isError = true; message = res.message }
                         }
+                        savingProfile = false
                     }
                 })
             }
@@ -108,17 +117,25 @@ fun ProfileScreen(
                 Spacer(Modifier.height(8.dp))
                 RoxyTextField(confirmPw, { confirmPw = it }, "Konfirmasi Password Baru", visualTransformation = PasswordVisualTransformation())
                 Spacer(Modifier.height(12.dp))
-                RoxyPrimaryButton("Ubah Password", modifier = Modifier.fillMaxWidth(), onClick = {
-                    scope.launch {
-                        when (val res = repo.updatePassword(currentPw, newPw, confirmPw)) {
-                            is ApiResult.Success -> {
-                                isError = false; message = res.message
-                                currentPw = ""; newPw = ""; confirmPw = ""
+                RoxyPrimaryButton(
+                    "Ubah Password",
+                    loading = savingPw,
+                    enabled = currentPw.isNotBlank() && newPw.length >= 8 && newPw == confirmPw,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        savingPw = true
+                        scope.launch {
+                            when (val res = repo.updatePassword(currentPw, newPw, confirmPw)) {
+                                is ApiResult.Success -> {
+                                    isError = false; message = res.message
+                                    currentPw = ""; newPw = ""; confirmPw = ""
+                                }
+                                is ApiResult.Error -> { isError = true; message = res.message }
                             }
-                            is ApiResult.Error -> { isError = true; message = res.message }
+                            savingPw = false
                         }
                     }
-                })
+                )
             }
         }
 
@@ -126,20 +143,34 @@ fun ProfileScreen(
             RoxyCard {
                 Text("Server API", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
-                RoxyTextField(serverUrl, { serverUrl = it }, "Base URL")
+                RoxyTextField(serverUrl, { serverUrl = it }, "Base URL", placeholder = BuildConfig.DEFAULT_BASE_URL)
                 Spacer(Modifier.height(8.dp))
-                RoxySecondaryButton("Simpan Server URL", modifier = Modifier.fillMaxWidth(), onClick = {
-                    repo.setBaseUrl(serverUrl)
-                    isError = false
-                    message = "Server URL disimpan: ${repo.sessionStore.baseUrl}"
-                })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RoxySecondaryButton("Default", modifier = Modifier.weight(1f), onClick = {
+                        serverUrl = BuildConfig.DEFAULT_BASE_URL
+                        repo.setBaseUrl(serverUrl)
+                        isError = false
+                        message = "Server URL direset ke default: ${repo.sessionStore.baseUrl}"
+                    })
+                    RoxyPrimaryButton("Simpan URL", modifier = Modifier.weight(1f), onClick = {
+                        if (!SessionStore.isValidBaseUrl(serverUrl)) {
+                            isError = true
+                            message = "URL tidak valid. Gunakan HTTPS (HTTP hanya diizinkan untuk localhost/emulator)."
+                            return@RoxyPrimaryButton
+                        }
+                        repo.setBaseUrl(serverUrl)
+                        serverUrl = repo.sessionStore.baseUrl
+                        isError = false
+                        message = "Server URL disimpan: ${repo.sessionStore.baseUrl}"
+                    })
+                }
             }
         }
 
         item {
             RoxyPrimaryButton(
                 text = "Keluar dari Akun",
-                icon = Icons.Rounded.Logout,
+                icon = Icons.AutoMirrored.Rounded.Logout,
                 containerColor = RoxyColors.DangerSolid,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { showLogoutConfirm = true }
@@ -149,30 +180,35 @@ fun ProfileScreen(
     }
 
     if (showPrinterDialog) {
-        val devices = remember { runCatching { ThermalPrinterManager.pairedDevices(context) }.getOrDefault(emptyList()) }
+        val btOn = remember { runCatching { ThermalPrinterManager.isBluetoothEnabled(context) }.getOrDefault(false) }
+        val devices = remember(btOn) { if (btOn) runCatching { ThermalPrinterManager.pairedDevices(context) }.getOrDefault(emptyList()) else emptyList() }
         RoxyCenteredDialog("Pilih Printer Bluetooth", { showPrinterDialog = false }) {
-            if (devices.isEmpty()) {
-                Text("Tidak ada perangkat Bluetooth ter-pair. Silakan pair printer thermal Anda di Pengaturan Bluetooth HP terlebih dahulu.", style = MaterialTheme.typography.bodyMedium)
-            } else {
-                devices.forEach { d ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        color = RoxyColors.SurfaceMuted,
-                        onClick = {
-                            repo.sessionStore.printerAddress = d.address
-                            repo.sessionStore.printerName = d.name ?: d.address
-                            savedPrinter = d.name ?: d.address
-                            showPrinterDialog = false
-                            isError = false
-                            message = "Printer terpilih: $savedPrinter"
-                        }
-                    ) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Print, null, tint = RoxyColors.Primary)
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(d.name ?: "Printer", style = MaterialTheme.typography.titleMedium)
-                                Text(d.address, style = MaterialTheme.typography.bodyMedium)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (!btOn) {
+                    Text("Bluetooth belum aktif. Aktifkan Bluetooth terlebih dahulu di pengaturan perangkat.", style = MaterialTheme.typography.bodyMedium)
+                } else if (devices.isEmpty()) {
+                    Text("Tidak ada perangkat Bluetooth ter-pair. Silakan pair printer thermal Anda di Pengaturan Bluetooth HP terlebih dahulu.", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    devices.forEach { d ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            color = RoxyColors.SurfaceMuted,
+                            onClick = {
+                                repo.sessionStore.printerAddress = d.address
+                                repo.sessionStore.printerName = d.name ?: d.address
+                                savedPrinter = d.name ?: d.address
+                                showPrinterDialog = false
+                                isError = false
+                                message = "Printer terpilih: $savedPrinter"
+                            }
+                        ) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Print, null, tint = RoxyColors.Primary)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(d.name ?: "Printer", style = MaterialTheme.typography.titleMedium)
+                                    Text(d.address, style = MaterialTheme.typography.bodyMedium)
+                                }
                             }
                         }
                     }
