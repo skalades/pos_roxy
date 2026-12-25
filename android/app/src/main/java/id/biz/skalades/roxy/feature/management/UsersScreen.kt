@@ -121,7 +121,7 @@ fun UsersScreen(repo: RoxyRepository) {
                 RoxyTextField(password, { password = it }, if (editing == null) "Password" else "Password Baru (opsional)", visualTransformation = PasswordVisualTransformation())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RoxyTextField(commRate, { commRate = it }, "Komisi (%)", Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
-                    RoxyTextField(salary, { salary = it.filter { c -> c.isDigit() } }, "Gaji Pokok", Modifier.weight(1f), keyboardType = KeyboardType.Number)
+                    RoxyCurrencyField(salary, { salary = it }, "Gaji Pokok", Modifier.weight(1f))
                 }
                 Text("ROLE", style = MaterialTheme.typography.labelMedium)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

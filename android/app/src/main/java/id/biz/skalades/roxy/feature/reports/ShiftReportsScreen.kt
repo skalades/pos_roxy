@@ -109,7 +109,7 @@ fun ShiftReportsScreen(repo: RoxyRepository, user: UserDto) {
                 HorizontalDivider(color = RoxyColors.Border, modifier = Modifier.padding(vertical = 8.dp))
                 Text("KOREKSI SALDO (SUPER ADMIN)", style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(6.dp))
-                RoxyTextField(newClosing, { newClosing = it.filter { c -> c.isDigit() } }, "Saldo Laci Koreksi", keyboardType = KeyboardType.Number)
+                RoxyCurrencyField(newClosing, { newClosing = it }, "Saldo Laci Koreksi")
                 Spacer(Modifier.height(6.dp))
                 RoxyTextField(note, { note = it }, "Alasan Koreksi")
                 Spacer(Modifier.height(8.dp))

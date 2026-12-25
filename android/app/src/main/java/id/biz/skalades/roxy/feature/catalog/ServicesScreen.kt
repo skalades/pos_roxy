@@ -108,7 +108,7 @@ fun ServicesScreen(repo: RoxyRepository) {
         RoxyCenteredDialog(if (editing == null) "Tambah Layanan" else "Edit Layanan", { showForm = false }) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 RoxyTextField(name, { name = it }, "Nama Layanan")
-                RoxyTextField(price, { price = it.filter { c -> c.isDigit() } }, "Harga (Rp)", keyboardType = KeyboardType.Number)
+                RoxyCurrencyField(price, { price = it }, "Harga")
                 RoxyTextField(duration, { duration = it.filter { c -> c.isDigit() } }, "Durasi (menit)", keyboardType = KeyboardType.Number)
                 Text("KATEGORI", style = MaterialTheme.typography.labelMedium)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

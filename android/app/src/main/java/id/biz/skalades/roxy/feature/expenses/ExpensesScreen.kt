@@ -111,7 +111,7 @@ fun ExpensesScreen(repo: RoxyRepository) {
         var notes by remember { mutableStateOf("") }
         var saving by remember { mutableStateOf(false) }
         RoxyCenteredDialog(title = "Catat Pengeluaran", onDismiss = { showAdd = false }) {
-            RoxyTextField(amount, { amount = it.filter { c -> c.isDigit() } }, "Nominal (Rp)", keyboardType = KeyboardType.Number)
+            RoxyCurrencyField(amount, { amount = it }, "Nominal")
             Spacer(Modifier.height(10.dp))
             RoxyTextField(reason, { reason = it }, "Keperluan / Alasan")
             Spacer(Modifier.height(10.dp))

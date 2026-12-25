@@ -150,7 +150,11 @@ fun SettingsScreen(repo: RoxyRepository) {
                 FilterChip(type == "fixed", { type = "fixed" }, { Text("Nominal") })
             }
             Spacer(Modifier.height(8.dp))
-            RoxyTextField(value, { value = it }, "Nilai Diskon", keyboardType = KeyboardType.Decimal)
+            if (type == "fixed") {
+                RoxyCurrencyField(value.filter { it.isDigit() }, { value = it }, "Nominal Diskon")
+            } else {
+                RoxyTextField(value, { value = it }, "Nilai Diskon (%)", keyboardType = KeyboardType.Decimal)
+            }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RoxyTextField(start, { start = it }, "Mulai", Modifier.weight(1f))

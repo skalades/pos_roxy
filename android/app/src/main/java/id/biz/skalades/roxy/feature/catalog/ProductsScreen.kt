@@ -137,8 +137,8 @@ fun ProductsScreen(repo: RoxyRepository) {
         RoxyCenteredDialog(if (editing == null) "Tambah Produk" else "Edit Produk", { showForm = false }) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 RoxyTextField(name, { name = it }, "Nama Produk")
-                RoxyTextField(price, { price = it.filter { c -> c.isDigit() } }, "Harga Jual (Rp)", keyboardType = KeyboardType.Number)
-                RoxyTextField(cost, { cost = it.filter { c -> c.isDigit() } }, "Harga Modal (Rp)", keyboardType = KeyboardType.Number)
+                RoxyCurrencyField(price, { price = it }, "Harga Jual")
+                RoxyCurrencyField(cost, { cost = it }, "Harga Modal")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RoxyTextField(stock, { stock = it.filter { c -> c.isDigit() } }, "Stok", Modifier.weight(1f), keyboardType = KeyboardType.Number)
                     RoxyTextField(minStock, { minStock = it.filter { c -> c.isDigit() } }, "Min Stok", Modifier.weight(1f), keyboardType = KeyboardType.Number)

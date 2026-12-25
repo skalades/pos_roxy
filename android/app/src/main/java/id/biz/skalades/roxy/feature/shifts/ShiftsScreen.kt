@@ -115,11 +115,10 @@ fun ShiftsScreen(
                         Spacer(Modifier.height(4.dp))
                         Text("Masukkan modal awal uang tunai di laci kasir.", style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(12.dp))
-                        RoxyTextField(
+                        RoxyCurrencyField(
                             value = openingAmount,
-                            onValueChange = { openingAmount = it.filter { c -> c.isDigit() } },
-                            label = "Modal Awal (Rp)",
-                            keyboardType = KeyboardType.Number
+                            onValueChange = { openingAmount = it },
+                            label = "Modal Awal"
                         )
                         Spacer(Modifier.height(10.dp))
                         RoxyTextField(
@@ -272,11 +271,10 @@ fun ShiftsScreen(
         RoxyCenteredDialog(title = "Tutup Shift Kasir", onDismiss = { showCloseDialog = false }) {
             RoxyKeyValueRow("Saldo Seharusnya", Formatters.rupiah(data?.expectedBalance), bold = true)
             Spacer(Modifier.height(10.dp))
-            RoxyTextField(
+            RoxyCurrencyField(
                 value = closingAmount,
-                onValueChange = { closingAmount = it.filter { c -> c.isDigit() } },
-                label = "Uang Aktual di Laci (Rp)",
-                keyboardType = KeyboardType.Number
+                onValueChange = { closingAmount = it },
+                label = "Uang Aktual di Laci"
             )
             val diff = (closingAmount.toDoubleOrNull() ?: 0.0) - (data?.expectedBalance ?: 0.0)
             Spacer(Modifier.height(6.dp))

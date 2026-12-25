@@ -36,8 +36,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -317,6 +320,94 @@ fun RoxyTextField(
         visualTransformation = visualTransformation,
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
+        shape = RoundedCornerShape(12.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = RoxyColors.Primary,
+            unfocusedBorderColor = RoxyColors.Border,
+            focusedLabelColor = RoxyColors.Primary,
+            focusedContainerColor = RoxyColors.Surface,
+            unfocusedContainerColor = RoxyColors.Surface
+        )
+    )
+}
+
+/**
+ * VisualTransformation format ribuan gaya Indonesia (titik), contoh: "150000" -> "150.000".
+ * Value asli tetap angka murni tanpa titik agar aman untuk perhitungan & API.
+ */
+class IndonesianCurrencyTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text.filter { it.isDigit() }
+        if (raw.isEmpty()) {
+            return TransformedText(AnnotatedString(""), OffsetMapping.Identity)
+        }
+        val sb = StringBuilder()
+        val rawToTransformed = IntArray(raw.length + 1)
+        var tIndex = 0
+        for (i in raw.indices) {
+            rawToTransformed[i] = tIndex
+            sb.append(raw[i])
+            tIndex++
+            val remaining = raw.length - i - 1
+            if (remaining > 0 && remaining % 3 == 0) {
+                sb.append('.')
+                tIndex++
+            }
+        }
+        rawToTransformed[raw.length] = tIndex
+        val formatted = sb.toString()
+
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int {
+                val clamped = offset.coerceIn(0, raw.length)
+                return rawToTransformed[clamped]
+            }
+
+            override fun transformedToOriginal(offset: Int): Int {
+                val clamped = offset.coerceIn(0, formatted.length)
+                return formatted.substring(0, clamped).count { it.isDigit() }.coerceIn(0, raw.length)
+            }
+        }
+        return TransformedText(AnnotatedString(formatted), offsetMapping)
+    }
+}
+
+@Composable
+fun RoxyCurrencyField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    placeholder: String = "0",
+    enabled: Boolean = true,
+    isError: Boolean = false
+) {
+    val cleanValue = value.filter { it.isDigit() }
+    OutlinedTextField(
+        value = cleanValue,
+        onValueChange = { input ->
+            val digits = input.filter { it.isDigit() }.trimStart('0')
+            onValueChange(if (digits.isEmpty() && input.any { it == '0' }) "0" else digits)
+        },
+        label = { Text(label) },
+        placeholder = { Text(placeholder, color = RoxyColors.TextSubtle) },
+        prefix = {
+            Text(
+                "Rp ",
+                color = RoxyColors.TextMuted,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+            )
+        },
+        textStyle = MaterialTheme.typography.bodyLarge.copy(
+            fontWeight = FontWeight.SemiBold,
+            fontFeatureSettings = "tnum"
+        ),
+        modifier = modifier.fillMaxWidth(),
+        singleLine = true,
+        enabled = enabled,
+        isError = isError,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        visualTransformation = remember { IndonesianCurrencyTransformation() },
         shape = RoundedCornerShape(12.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = RoxyColors.Primary,

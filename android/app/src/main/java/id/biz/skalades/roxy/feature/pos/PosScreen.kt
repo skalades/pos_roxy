@@ -480,12 +480,20 @@ fun PosScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            RoxyTextField(
-                value = valText,
-                onValueChange = { valText = it.filter { c -> c.isDigit() || c == '.' } },
-                label = if (manualDiscountType == "percentage") "Nilai Diskon (%)" else "Nominal Diskon (Rp)",
-                keyboardType = KeyboardType.Number
-            )
+            if (manualDiscountType == "fixed") {
+                RoxyCurrencyField(
+                    value = valText.filter { it.isDigit() },
+                    onValueChange = { valText = it },
+                    label = "Nominal Diskon"
+                )
+            } else {
+                RoxyTextField(
+                    value = valText,
+                    onValueChange = { valText = it.filter { c -> c.isDigit() || c == '.' } },
+                    label = "Nilai Diskon (%)",
+                    keyboardType = KeyboardType.Number
+                )
+            }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RoxySecondaryButton("Reset", modifier = Modifier.weight(1f), onClick = {
@@ -587,11 +595,10 @@ fun PosScreen(
             }
             if (paymentMethod == "cash") {
                 Spacer(Modifier.height(8.dp))
-                RoxyTextField(
+                RoxyCurrencyField(
                     value = paidText,
-                    onValueChange = { paidText = it.filter { c -> c.isDigit() } },
-                    label = "Jumlah Bayar (Rp)",
-                    keyboardType = KeyboardType.Number
+                    onValueChange = { paidText = it },
+                    label = "Jumlah Bayar"
                 )
                 Spacer(Modifier.height(6.dp))
                 RoxyKeyValueRow("Kembalian", Formatters.rupiah(change), RoxyColors.SuccessText, bold = true)
