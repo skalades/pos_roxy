@@ -1,8 +1,20 @@
 package id.biz.skalades.roxy.core.design
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,11 +23,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
@@ -35,10 +55,24 @@ fun RoxyCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(16.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (onClick != null && pressed) 0.975f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "cardScale"
+    )
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier),
+            .scale(scale)
+            .then(
+                if (onClick != null) Modifier.clip(shape).clickable(
+                    interactionSource = interactionSource,
+                    indication = LocalIndicationOrNull(),
+                    onClick = onClick
+                ) else Modifier
+            ),
         shape = shape,
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
@@ -47,6 +81,9 @@ fun RoxyCard(
         Column(modifier = Modifier.padding(padding), content = content)
     }
 }
+
+@Composable
+private fun LocalIndicationOrNull() = ripple(color = RoxyColors.Primary.copy(alpha = 0.14f))
 
 @Composable
 fun RoxyPageHeader(
@@ -177,10 +214,22 @@ fun RoxyPrimaryButton(
     icon: ImageVector? = null,
     containerColor: Color = RoxyColors.Primary
 ) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled && !loading) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh),
+        label = "primaryBtnScale"
+    )
     Button(
-        onClick = onClick,
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
         enabled = enabled && !loading,
-        modifier = modifier.heightIn(min = 46.dp),
+        interactionSource = interactionSource,
+        modifier = modifier.heightIn(min = 46.dp).scale(scale),
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
@@ -213,10 +262,18 @@ fun RoxySecondaryButton(
     enabled: Boolean = true,
     icon: ImageVector? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh),
+        label = "secondaryBtnScale"
+    )
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 46.dp),
+        interactionSource = interactionSource,
+        modifier = modifier.heightIn(min = 46.dp).scale(scale),
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, RoxyColors.BorderStrong),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = RoxyColors.TextMain),
@@ -315,27 +372,35 @@ fun RoxyBanner(
     val bg = if (isError) RoxyColors.DangerBg else RoxyColors.SuccessBg
     val fg = if (isError) RoxyColors.DangerText else RoxyColors.SuccessText
     val border = if (isError) RoxyColors.DangerBorder else RoxyColors.SuccessBorder
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = bg,
-        border = BorderStroke(1.dp, border)
+    var shown by remember(message) { mutableStateOf(false) }
+    LaunchedEffect(message) { shown = true }
+    AnimatedVisibility(
+        visible = shown,
+        enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+        exit = fadeOut(tween(180)) + shrinkVertically(tween(180))
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            shape = RoundedCornerShape(12.dp),
+            color = bg,
+            border = BorderStroke(1.dp, border)
         ) {
-            Icon(
-                if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircleOutline,
-                contentDescription = null,
-                tint = fg,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(message, color = fg, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            if (onDismiss != null) {
-                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = fg, modifier = Modifier.size(16.dp))
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircleOutline,
+                    contentDescription = null,
+                    tint = fg,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(message, color = fg, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                if (onDismiss != null) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = fg, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
         }
@@ -396,38 +461,48 @@ fun RoxyCenteredDialog(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-                .heightIn(max = 680.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = RoxyColors.Surface,
-            tonalElevation = 0.dp,
-            shadowElevation = 8.dp
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(200)) + scaleIn(
+                initialScale = 0.92f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+            )
         ) {
-            Column(modifier = Modifier.padding(20.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = RoxyColors.TextMuted)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+                    .heightIn(max = 680.dp),
+                shape = RoundedCornerShape(20.dp),
+                color = RoxyColors.Surface,
+                tonalElevation = 0.dp,
+                shadowElevation = 8.dp
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = RoxyColors.TextMuted)
+                        }
                     }
+                    HorizontalDivider(color = RoxyColors.Border, modifier = Modifier.padding(vertical = 8.dp))
+                    content()
                 }
-                HorizontalDivider(color = RoxyColors.Border, modifier = Modifier.padding(vertical = 8.dp))
-                content()
             }
         }
     }

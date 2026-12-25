@@ -1,5 +1,8 @@
 package id.biz.skalades.roxy.feature.reports
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -87,6 +90,8 @@ fun FinanceReportScreen(repo: RoxyRepository) {
             if (rep.revenueTrend.isNotEmpty()) {
                 val maxVal = rep.revenueTrend.maxOf { it.total }.coerceAtLeast(1.0)
                 item {
+                    var chartReady by remember(rep.revenueTrend) { mutableStateOf(false) }
+                    LaunchedEffect(rep.revenueTrend) { chartReady = true }
                     RoxyCard {
                         Text("Tren Omzet Harian", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(10.dp))
@@ -95,12 +100,21 @@ fun FinanceReportScreen(repo: RoxyRepository) {
                             verticalAlignment = Alignment.Bottom,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            rep.revenueTrend.takeLast(14).forEach { pt ->
-                                val ratio = (pt.total / maxVal).toFloat().coerceIn(0.06f, 1f)
+                            rep.revenueTrend.takeLast(14).forEachIndexed { idx, pt ->
+                                val targetRatio = (pt.total / maxVal).toFloat().coerceIn(0.06f, 1f)
+                                val animatedRatio by animateFloatAsState(
+                                    targetValue = if (chartReady) targetRatio else 0.04f,
+                                    animationSpec = tween(
+                                        durationMillis = 520,
+                                        delayMillis = idx * 30,
+                                        easing = FastOutSlowInEasing
+                                    ),
+                                    label = "bar_$idx"
+                                )
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .fillMaxHeight(ratio)
+                                        .fillMaxHeight(animatedRatio)
                                         .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                                         .background(RoxyColors.Primary)
                                 )

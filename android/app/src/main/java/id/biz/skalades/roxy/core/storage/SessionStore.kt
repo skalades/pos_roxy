@@ -12,7 +12,13 @@ class SessionStore(context: Context) {
     private val gson = Gson()
 
     var baseUrl: String
-        get() = normalizeBaseUrl(prefs.getString(KEY_BASE_URL, BuildConfig.DEFAULT_BASE_URL) ?: BuildConfig.DEFAULT_BASE_URL)
+        get() {
+            val saved = prefs.getString(KEY_BASE_URL, null)
+            if (saved.isNullOrBlank() || saved.contains("10.0.2.2")) {
+                return normalizeBaseUrl(BuildConfig.DEFAULT_BASE_URL)
+            }
+            return normalizeBaseUrl(saved)
+        }
         set(value) = prefs.edit().putString(KEY_BASE_URL, normalizeBaseUrl(value)).apply()
 
     var token: String?

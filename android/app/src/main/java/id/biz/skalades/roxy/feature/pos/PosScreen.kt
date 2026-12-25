@@ -1,5 +1,10 @@
 package id.biz.skalades.roxy.feature.pos
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -308,8 +313,12 @@ fun PosScreen(
             }
         }
 
-        // Sticky Bottom Cart Bar
-        if (cart.isNotEmpty()) {
+        // Sticky Bottom Cart Bar with smooth slide-up entrance
+        AnimatedVisibility(
+            visible = cart.isNotEmpty(),
+            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+        ) {
             Surface(
                 color = RoxyColors.Ink,
                 shadowElevation = 8.dp

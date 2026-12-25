@@ -1,5 +1,6 @@
 package id.biz.skalades.roxy.feature.auth
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -13,16 +14,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import id.biz.skalades.roxy.R
 import id.biz.skalades.roxy.core.design.*
 import id.biz.skalades.roxy.core.network.ApiResult
@@ -41,8 +41,26 @@ fun LoginScreen(
     var showPassword by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var showServerDialog by remember { mutableStateOf(false) }
-    var serverUrl by remember { mutableStateOf(repo.sessionStore.baseUrl) }
+
+    // Staggered entrance animations
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+
+    val logoScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.7f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "loginLogoScale"
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 480, delayMillis = 120),
+        label = "loginContentAlpha"
+    )
+    val cardOffsetY by animateDpAsState(
+        targetValue = if (entered) 0.dp else 28.dp,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "loginCardOffset"
+    )
 
     Box(
         modifier = Modifier
@@ -60,10 +78,11 @@ fun LoginScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(84.dp)
-                    .clip(RoundedCornerShape(22.dp))
+                    .size(88.dp)
+                    .scale(logoScale)
+                    .clip(RoundedCornerShape(24.dp))
                     .background(RoxyColors.Primary)
-                    .padding(12.dp),
+                    .padding(14.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
@@ -76,16 +95,23 @@ fun LoginScreen(
             Spacer(Modifier.height(16.dp))
             Text(
                 text = repo.sessionStore.getAppSettings()?.appName ?: "Roxy POS",
-                style = MaterialTheme.typography.headlineLarge
+                style = MaterialTheme.typography.headlineLarge,
+                modifier = Modifier.alpha(contentAlpha)
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 text = "Aplikasi Mobile Operasional & Kasir",
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.alpha(contentAlpha)
             )
             Spacer(Modifier.height(28.dp))
 
-            RoxyCard(padding = PaddingValues(20.dp)) {
+            RoxyCard(
+                padding = PaddingValues(20.dp),
+                modifier = Modifier
+                    .offset(y = cardOffsetY)
+                    .alpha(contentAlpha)
+            ) {
                 if (errorMsg != null) {
                     RoxyBanner(message = errorMsg!!, isError = true, onDismiss = { errorMsg = null })
                 }
@@ -94,7 +120,7 @@ fun LoginScreen(
                     value = email,
                     onValueChange = { email = it },
                     label = "Email",
-                    placeholder = "kasir@roxy.id",
+                    placeholder = "admin@roxybarber.com",
                     keyboardType = KeyboardType.Email,
                     leadingIcon = { Icon(Icons.Rounded.Email, null, tint = RoxyColors.TextSubtle) }
                 )
@@ -139,52 +165,6 @@ fun LoginScreen(
                             }
                             loading = false
                         }
-                    }
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
-            TextButton(onClick = {
-                serverUrl = repo.sessionStore.baseUrl
-                showServerDialog = true
-            }) {
-                Icon(Icons.Rounded.Dns, null, modifier = Modifier.size(16.dp), tint = RoxyColors.TextMuted)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "Server: ${repo.sessionStore.baseUrl}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = RoxyColors.TextMuted
-                )
-            }
-        }
-    }
-
-    if (showServerDialog) {
-        RoxyCenteredDialog(title = "Pengaturan Server API", onDismiss = { showServerDialog = false }) {
-            Text(
-                "Masukkan URL server Laravel Roxy Anda.\nEmulator Android lokal: http://10.0.2.2:8000/\nProduction: https://roxy.skalades.biz.id/",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Spacer(Modifier.height(12.dp))
-            RoxyTextField(
-                value = serverUrl,
-                onValueChange = { serverUrl = it },
-                label = "Base URL Server",
-                keyboardType = KeyboardType.Uri
-            )
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RoxySecondaryButton(
-                    text = "Batal",
-                    modifier = Modifier.weight(1f),
-                    onClick = { showServerDialog = false }
-                )
-                RoxyPrimaryButton(
-                    text = "Simpan",
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        repo.setBaseUrl(serverUrl)
-                        showServerDialog = false
                     }
                 )
             }
