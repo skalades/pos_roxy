@@ -33,6 +33,13 @@ class CheckFeatureAccess
 
         // Check feature access for controllable roles (cashier, manager)
         if (!FeatureAccess::isEnabled($featureKey, $user->role)) {
+            if ($request->is('api/*') || ($request->expectsJson() && !$request->header('X-Inertia'))) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Fitur ini tidak tersedia untuk akun Anda. Hubungi admin untuk mengaktifkan akses.',
+                ], 403);
+            }
+
             if ($request->wantsJson() || $request->header('X-Inertia')) {
                 return redirect()
                     ->route('dashboard')

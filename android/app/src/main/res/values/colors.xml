@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="roxy_primary">#0F766E</color>
+    <color name="roxy_primary_dark">#115E59</color>
+    <color name="roxy_slate">#0F172A</color>
+    <color name="roxy_canvas">#F8FAFC</color>
+</resources>
