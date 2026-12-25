@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,11 +68,29 @@ fun AttendanceScreen(repo: RoxyRepository) {
     var pendingMode by remember { mutableStateOf("in") } // in | out
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var previewPhoto by remember { mutableStateOf<Pair<String, String>?>(null) } // label, url
+    var hasLocationPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    fun refreshPermissionFlags() {
+        hasLocationPermission =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        hasCameraPermission =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    }
 
     fun refreshLocation() {
-        val locGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!locGranted) return
+        refreshPermissionFlags()
+        if (!hasLocationPermission) return
         checkingLocation = true
         scope.launch {
             locCheck = LocationHelper.getFreshLocation(context)
@@ -125,36 +144,42 @@ fun AttendanceScreen(repo: RoxyRepository) {
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { perms ->
-        val camOk = perms[Manifest.permission.CAMERA] == true ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        refreshPermissionFlags()
+        val camOk = perms[Manifest.permission.CAMERA] == true || hasCameraPermission
         val locOk = perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (locOk) refreshLocation()
-        if (!camOk) {
-            isError = true
-            message = "Izin kamera diperlukan untuk Absen Selfie."
-        } else if (!locOk) {
-            isError = true
-            message = "Izin lokasi GPS wajib diberikan untuk validasi geofencing."
-        } else {
-            cameraLauncher.launch(null)
+            hasLocationPermission
+        if (locOk) {
+            refreshLocation()
         }
+        if (!camOk || !locOk) {
+            isError = true
+            message = when {
+                !camOk && !locOk -> "Izin Kamera & Lokasi wajib diberikan. Jika ditolak permanen, buka Pengaturan Aplikasi."
+                !camOk -> "Izin Kamera diperlukan untuk Absen Selfie."
+                else -> "Izin Lokasi GPS wajib diberikan untuk validasi geofencing."
+            }
+        } else {
+            isError = false
+            message = "Izin Kamera & Lokasi aktif. Mengecek posisi GPS..."
+        }
+    }
+
+    fun requestPermissionsNow() {
+        permissionLauncher.launch(
+            arrayOf(
+                Manifest.permission.CAMERA,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            )
+        )
     }
 
     fun startSelfie(mode: String) {
         pendingMode = mode
-        val camGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        val locGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!camGranted || !locGranted) {
-            permissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.CAMERA,
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                )
-            )
+        refreshPermissionFlags()
+        if (!hasCameraPermission || !hasLocationPermission) {
+            requestPermissionsNow()
             return
         }
         if (isMocked) {
@@ -176,7 +201,13 @@ fun AttendanceScreen(repo: RoxyRepository) {
         cameraLauncher.launch(null)
     }
 
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(Unit) {
+        load()
+        refreshPermissionFlags()
+        if (!hasLocationPermission || !hasCameraPermission) {
+            requestPermissionsNow()
+        }
+    }
 
     val baseUrl = repo.sessionStore.baseUrl
 
@@ -199,6 +230,7 @@ fun AttendanceScreen(repo: RoxyRepository) {
             // Card Status Geofencing & GPS Real-time
             item {
                 val (statusText, statusColor) = when {
+                    !hasLocationPermission || !hasCameraPermission -> "Izin Belum Diberikan" to "amber"
                     checkingLocation -> "Mencari GPS..." to "blue"
                     isMocked -> "Fake GPS Terdeteksi" to "rose"
                     locCheck?.gpsDisabled == true -> "GPS Nonaktif" to "rose"
@@ -251,25 +283,55 @@ fun AttendanceScreen(repo: RoxyRepository) {
                         )
                     }
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RoxySecondaryButton(
-                            text = if (checkingLocation) "Mencari..." else "Cek Lokasi",
-                            icon = Icons.Rounded.GpsFixed,
-                            enabled = !checkingLocation,
-                            modifier = Modifier.weight(1f),
-                            onClick = { refreshLocation() }
+                    if (!hasLocationPermission || !hasCameraPermission) {
+                        Text(
+                            "Izin Kamera: ${if (hasCameraPermission) "Aktif" else "Belum"} · Izin Lokasi: ${if (hasLocationPermission) "Aktif" else "Belum"}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = RoxyColors.WarningText
                         )
-                        if (locCheck?.gpsDisabled == true) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             RoxyPrimaryButton(
-                                text = "Aktifkan GPS",
+                                text = "Berikan Izin",
+                                icon = Icons.Rounded.VerifiedUser,
+                                modifier = Modifier.weight(1f),
+                                onClick = { requestPermissionsNow() }
+                            )
+                            RoxySecondaryButton(
+                                text = "Pengaturan",
                                 icon = Icons.Rounded.Settings,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
                                     runCatching {
-                                        context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                            setData(Uri.fromParts("package", context.packageName, null))
+                                        }
+                                        context.startActivity(intent)
                                     }
                                 }
                             )
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            RoxySecondaryButton(
+                                text = if (checkingLocation) "Mencari..." else "Cek Lokasi",
+                                icon = Icons.Rounded.GpsFixed,
+                                enabled = !checkingLocation,
+                                modifier = Modifier.weight(1f),
+                                onClick = { refreshLocation() }
+                            )
+                            if (locCheck?.gpsDisabled == true) {
+                                RoxyPrimaryButton(
+                                    text = "Aktifkan GPS",
+                                    icon = Icons.Rounded.Settings,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                 }
