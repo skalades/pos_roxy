@@ -1,11 +1,13 @@
 package id.biz.skalades.roxy.feature.auth
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -13,12 +15,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.biz.skalades.roxy.R
 import id.biz.skalades.roxy.core.design.*
 import id.biz.skalades.roxy.core.network.ApiResult
 import id.biz.skalades.roxy.data.model.LoginResponseDto
@@ -55,16 +60,17 @@ fun LoginScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(RoxyColors.Primary),
+                    .size(84.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(RoxyColors.Primary)
+                    .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "R",
-                    color = Color.White,
-                    fontSize = 36.sp,
-                    fontWeight = FontWeight.ExtraBold
+                Image(
+                    painter = painterResource(id = R.drawable.roxy_logo),
+                    contentDescription = "Logo Roxy POS",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
             Spacer(Modifier.height(16.dp))
@@ -115,7 +121,7 @@ fun LoginScreen(
                     text = "Masuk",
                     loading = loading,
                     enabled = email.isNotBlank() && password.isNotBlank(),
-                    icon = Icons.Rounded.Login,
+                    icon = Icons.AutoMirrored.Rounded.Login,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         errorMsg = null
